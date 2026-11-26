@@ -21,3 +21,11 @@ validation:
   test_size: 0.20
   validation_size: 0.20
   cross_validation_folds: 5
+
+clustering:
+  min_cluster_pct: 2.0
+  silhouette_sample_size: 1000
+  eval_sample_size: 5000
+  kmeans:        {k: [3, 4, 5, 6, 7, 8], init: [k-means++, random], n_init: [10, 30]}
+  gmm:           {n_components: [2, 3, 4, 5, 6, 7, 8, 9, 10], covariance_type: [full, tied, diag, spherical]}
+  agglomerative: {linkage: [ward, complete, average], n_clusters: [2, 3, 4, 5, 6, 7, 8, 9, 10]}

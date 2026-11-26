@@ -6,20 +6,22 @@ import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.pipeline import Pipeline
 
-from src.clustering.common import (ART_DIR, MIN_CLUSTER_PCT, OUT_DIR, build_preprocessor,
-                                   load_cluster_data, plot_pca, profile, score)
+from src.clustering.common import (ART_DIR, MIN_CLUSTER_PCT, OUT_DIR, SIL_SAMPLE, eval_sample,
+                                   fit_preprocessor, load_cluster_data, plot_pca, profile,
+                                   score, score_eval, settings)
 
 K_RANGE = range(2, 11)
 
 
-def search_k(Z_tr, Z_va, seed) -> pd.DataFrame:
+def search_k(Z_tr, Z_va, seed, sil_size: int = SIL_SAMPLE) -> pd.DataFrame:
     """Fit K-Means for every k on train; score train and the assigned validation rows."""
     rows = []
     for k in K_RANGE:
         t0 = time.time()
         km = KMeans(n_clusters=k, n_init=10, random_state=seed).fit(Z_tr)
         lab_va = km.predict(Z_va)
-        s_tr, s_va = score(Z_tr, km.labels_, seed), score(Z_va, lab_va, seed)
+        s_tr = score(Z_tr, km.labels_, seed, sil_size)
+        s_va = score(Z_va, lab_va, seed, sil_size)
         rows.append({
             "k": k,
             "inertia": km.inertia_,
@@ -37,10 +39,10 @@ def search_k(Z_tr, Z_va, seed) -> pd.DataFrame:
     return pd.DataFrame(rows).round(4)
 
 
-def pick_k(res: pd.DataFrame) -> int:
-    """Best train silhouette among k >= 3 with no cluster under MIN_CLUSTER_PCT.
+def pick_k(res: pd.DataFrame, min_pct: float = MIN_CLUSTER_PCT) -> int:
+    """Best train silhouette among k >= 3 with no cluster under min_pct (%).
     (k = 2 only splits repeat guests from everyone else - true but useless.)"""
-    ok = res[(res["k"] >= 3) & (res["smallest_cluster_pct"] >= MIN_CLUSTER_PCT)]
+    ok = res[(res["k"] >= 3) & (res["smallest_cluster_pct"] >= min_pct)]
     return int(ok.loc[ok["silhouette_train"].idxmax(), "k"]) if len(ok) else 4
 
 
@@ -65,32 +67,44 @@ def main(k_final: int | None = None):
 
     print("1) load -> clean -> engineer -> team split")
     cfg, train, val, numeric, categorical = load_cluster_data()
-    seed = cfg["project"]["random_seed"]
+    st = settings(cfg)
+    seed = st["seed"]
     print(f"2) features: {numeric} + {categorical}")
 
-    pre = build_preprocessor(numeric, categorical).fit(train[numeric + categorical])
-    Z_tr = pre.transform(train[numeric + categorical])
-    Z_va = pre.transform(val[numeric + categorical])
+    pre, Z_tr, Z_va = fit_preprocessor(train, val, numeric, categorical)   # fitted ONCE
 
     print("3) search k (unsupervised metrics only)")
-    res = search_k(Z_tr, Z_va, seed)
+    res = search_k(Z_tr, Z_va, seed, st["silhouette_sample_size"])
     if k_final is None:
-        k_final = pick_k(res)
+        k_final = pick_k(res, st["min_cluster_pct"])
     res.to_csv(OUT_DIR / "k_search.csv", index=False)
     plot_k_search(res, k_final)
 
     print(f"4) final K-Means, k={k_final}")
-    model = Pipeline([("pre", build_preprocessor(numeric, categorical)),
-                      ("kmeans", KMeans(n_clusters=k_final, n_init=10, random_state=seed))])
-    model.fit(train[numeric + categorical])
+    t0 = time.time()
+    km = KMeans(n_clusters=k_final, n_init=10, random_state=seed).fit(Z_tr)
+    fit_seconds = time.time() - t0
+    # Deployable model = the SAME fitted preprocessor + K-Means (no second fit).
+    model = Pipeline([("pre", pre), ("kmeans", km)])
     joblib.dump(model, ART_DIR / "kmeans_baseline.joblib")
 
-    labels = model.named_steps["kmeans"].labels_
+    labels = km.labels_
     plot_pca(Z_tr, labels, seed, OUT_DIR / "02_pca_clusters.png")
     prof = profile(train, labels, numeric, categorical)
     prof.to_csv(OUT_DIR / "cluster_profiles.csv")
     with pd.option_context("display.width", 250, "display.max_columns", 30):
         print(prof)
+
+    print(f"5) score on the shared evaluation sample ({st['eval_sample_size']:,} train rows)")
+    ev = eval_sample(train, seed, st["eval_sample_size"])
+    m = score_eval(pre.transform(ev[numeric + categorical]),
+                   km.predict(pre.transform(ev[numeric + categorical])))
+    row = {"algorithm": "kmeans", "config": "baseline",
+           "params": f"n_clusters={k_final}, n_init=10, init=k-means++", **m,
+           "fit_seconds": fit_seconds}
+    pd.DataFrame([row]).round(4).to_csv(OUT_DIR / "kmeans_baseline_eval.csv", index=False)
+    print("   " + ", ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"
+                            for k, v in m.items()))
     print(f"Done -> {OUT_DIR}/ and {ART_DIR}/kmeans_baseline.joblib")
 
 

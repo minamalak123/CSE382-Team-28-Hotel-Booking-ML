@@ -1,0 +1,2 @@
+algorithm,config,params,silhouette,davies_bouldin,calinski_harabasz,smallest_cluster_pct,n_clusters,fit_seconds
+kmeans,baseline,"n_clusters=5, n_init=10, init=k-means++",0.2093,1.4049,1152.8063,2.28,5,0.4195
