@@ -31,6 +31,10 @@ def settings(cfg: dict) -> dict:
         "min_cluster_pct": float(c.get("min_cluster_pct", MIN_CLUSTER_PCT)),
         "silhouette_sample_size": int(c.get("silhouette_sample_size", SIL_SAMPLE)),
         "eval_sample_size": int(c.get("eval_sample_size", EVAL_SAMPLE)),
+        # DBSCAN-only limits (see config.yaml for why they replace min_cluster_pct)
+        "dbscan_max_noise_pct": float(c.get("dbscan_max_noise_pct", 30.0)),
+        "dbscan_max_clusters": int(c.get("dbscan_max_clusters", 20)),
+        "dbscan_max_largest_pct": float(c.get("dbscan_max_largest_pct", 80.0)),
     }
 
 
@@ -100,9 +104,27 @@ def silhouette_on_sample(Z, labels, seed: int, size: int = SIL_SAMPLE) -> float:
     return silhouette_score(Z[idx], labels[idx])
 
 
+def cluster_sizes(labels) -> np.ndarray:
+    """Rows per cluster, ignoring DBSCAN's noise label (-1).
+    Only clusters that actually occur are counted: np.bincount would report a count of 0
+    for a cluster id that is missing from this particular set of rows (which happens when
+    a DBSCAN model with many clusters is scored on a sample), making the smallest cluster
+    look like 0 % of the data."""
+    labels = np.asarray(labels)
+    real = labels[labels >= 0]
+    return np.unique(real, return_counts=True)[1] if real.size else np.array([], dtype=int)
+
+
 def smallest_cluster_pct(labels) -> float:
-    """Size of the smallest cluster as a percentage of all rows."""
-    return np.bincount(labels).min() / len(labels) * 100
+    sizes = cluster_sizes(labels)
+    return float(sizes.min() / len(labels) * 100) if sizes.size else 0.0
+
+
+def largest_cluster_pct(labels) -> float:
+    """Size of the biggest cluster as a percentage of all rows. Catches the degenerate
+    'one blob plus a few specks' solution that scores well on every geometry metric."""
+    sizes = cluster_sizes(labels)
+    return float(sizes.max() / len(labels) * 100) if sizes.size else 0.0
 
 
 def score(Z, labels, seed: int, sil_size: int = SIL_SAMPLE) -> dict:
@@ -110,14 +132,28 @@ def score(Z, labels, seed: int, sil_size: int = SIL_SAMPLE) -> dict:
       silhouette        (-1..1, higher better) - on a fixed-seed sample of sil_size rows
       davies_bouldin    (>= 0, lower better)   - all rows
       calinski_harabasz (>= 0, higher better)  - all rows
-      smallest_cluster_pct, n_clusters"""
+      smallest/largest_cluster_pct, n_clusters, noise_pct
+
+    DBSCAN labels outliers -1. Those rows belong to no cluster, so the three geometry
+    metrics are computed on the clustered rows only and the discarded share is reported
+    separately as noise_pct. Algorithms that label every row (K-Means, GMM) are
+    unaffected: they simply report noise_pct = 0.
+    Fewer than two clusters leaves the geometry undefined, so those entries are NaN."""
     labels = np.asarray(labels)
+    kept = labels >= 0
+    k_labels, k_Z = labels[kept], Z[kept]
+    n_clusters = int(len(np.unique(k_labels)))
+    undefined = n_clusters < 2 or len(k_labels) <= n_clusters
     return {
-        "silhouette": silhouette_on_sample(Z, labels, seed, sil_size),
-        "davies_bouldin": davies_bouldin_score(Z, labels),
-        "calinski_harabasz": calinski_harabasz_score(Z, labels),
+        "silhouette": float("nan") if undefined
+        else silhouette_on_sample(k_Z, k_labels, seed, sil_size),
+        "davies_bouldin": float("nan") if undefined else davies_bouldin_score(k_Z, k_labels),
+        "calinski_harabasz": float("nan") if undefined
+        else calinski_harabasz_score(k_Z, k_labels),
         "smallest_cluster_pct": smallest_cluster_pct(labels),
-        "n_clusters": int(len(np.unique(labels))),
+        "largest_cluster_pct": largest_cluster_pct(labels),
+        "n_clusters": n_clusters,
+        "noise_pct": float((~kept).mean() * 100),
     }
 
 

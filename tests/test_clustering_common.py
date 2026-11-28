@@ -1,12 +1,4 @@
-"""
-Tests for src/clustering/common.py (+ the K-Means k rule).
-Run from project root:  python -m pytest tests/test_clustering_common.py -q
-
-Part A uses fake data (always runs, ~1 s). Part B uses the real data and saved split
-(skipped automatically if either is missing).
-"""
 from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -114,7 +106,9 @@ def test_settings_defaults_and_config_override():
     base = {"project": {"random_seed": 7}}
     d = settings(base)
     assert d == {"seed": 7, "min_cluster_pct": MIN_CLUSTER_PCT,
-                 "silhouette_sample_size": 10_000, "eval_sample_size": EVAL_SAMPLE}
+                 "silhouette_sample_size": 10_000, "eval_sample_size": EVAL_SAMPLE,
+                 "dbscan_max_noise_pct": 30.0, "dbscan_max_clusters": 20,
+                 "dbscan_max_largest_pct": 80.0}
     o = settings({**base, "clustering": {"eval_sample_size": 123, "min_cluster_pct": 5}})
     assert o["eval_sample_size"] == 123 and o["min_cluster_pct"] == 5.0
 
