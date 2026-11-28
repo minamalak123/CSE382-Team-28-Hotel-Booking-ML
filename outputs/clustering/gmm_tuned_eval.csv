@@ -1,0 +1,2 @@
+algorithm,config,params,silhouette,davies_bouldin,calinski_harabasz,smallest_cluster_pct,n_clusters,fit_seconds,bic_train,mean_max_proba_train
+gmm,tuned,"covariance_type=full, init_params=kmeans, n_components=7",0.0411,2.5684,374.6263,2.0,7,5.0203,-6236171.2986,1.0
