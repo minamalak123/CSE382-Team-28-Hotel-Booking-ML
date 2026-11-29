@@ -1,11 +1,12 @@
 import numpy as np
 import pytest
-from sklearn.cluster import AgglomerativeClustering, KMeans
+from sklearn.cluster import DBSCAN, AgglomerativeClustering, KMeans
 from sklearn.metrics import adjusted_rand_score
 from sklearn.mixture import GaussianMixture
 
-from src.clustering.algorithms import (ALGORITHMS, BASELINE, BASELINE_K, SUPPORTS_PREDICT,
-                                       describe, make_model)
+from src.clustering.algorithms import (ALGORITHMS, BASELINE, BASELINE_K, DBSCAN_KNEE_EPS,
+                                       DBSCAN_MIN_SAMPLES, SUPPORTS_PREDICT,
+                                       TAKES_CLUSTER_COUNT, describe, make_model)
 from src.clustering.gmm_baseline import gmm_extras, plot_confidence
 
 
@@ -17,20 +18,26 @@ def blobs(n_per: int = 150, seed: int = 0):
     return Z, np.repeat([0, 1, 2], n_per)
 
 
+# ----------------------------------------------------------- the registry
 def test_every_algorithm_has_a_baseline_and_a_predict_flag():
     assert set(ALGORITHMS) == set(BASELINE) == set(SUPPORTS_PREDICT)
-    assert ALGORITHMS == ("kmeans", "gmm", "agglomerative")
+    assert set(ALGORITHMS) == {"kmeans", "gmm", "agglomerative", "dbscan"}
 
 
 def test_baselines_all_start_from_the_same_cluster_count():
-    """Comparable by construction: every algorithm begins with BASELINE_K groups."""
+    """Comparable by construction: every algorithm that is TOLD how many groups to make
+    begins with BASELINE_K. DBSCAN decides the count itself, so it is not in that list."""
+    assert set(TAKES_CLUSTER_COUNT) == {"kmeans", "gmm", "agglomerative"}
     assert BASELINE["kmeans"]["n_clusters"] == BASELINE_K
     assert BASELINE["gmm"]["n_components"] == BASELINE_K
     assert BASELINE["agglomerative"]["n_clusters"] == BASELINE_K
+    assert "dbscan" not in TAKES_CLUSTER_COUNT
+    assert BASELINE["dbscan"] == {"eps": DBSCAN_KNEE_EPS, "min_samples": DBSCAN_MIN_SAMPLES}
 
 
 @pytest.mark.parametrize("name,cls", [("kmeans", KMeans), ("gmm", GaussianMixture),
-                                      ("agglomerative", AgglomerativeClustering)])
+                                      ("agglomerative", AgglomerativeClustering),
+                                      ("dbscan", DBSCAN)])
 def test_make_model_builds_the_right_class_with_baseline_settings(name, cls):
     m = make_model(name, seed=42)
     assert isinstance(m, cls)
@@ -48,20 +55,27 @@ def test_seed_is_applied_where_the_algorithm_is_random():
     assert make_model("kmeans", seed=7).random_state == 7
     assert make_model("gmm", seed=7).random_state == 7
     assert not hasattr(make_model("agglomerative", seed=7), "random_state")
+    assert not hasattr(make_model("dbscan", seed=7), "random_state")
 
 
 def test_unknown_algorithm_fails_loudly():
     with pytest.raises(ValueError, match="Unknown algorithm"):
-        make_model("dbscan", seed=42)
+        make_model("spectral", seed=42)
+
+
+PARAMS_FOR_TWO_GROUPS = {"kmeans": {"n_clusters": 2}, "gmm": {"n_components": 2},
+                         "agglomerative": {"n_clusters": 2},
+                         "dbscan": {"eps": 1.5, "min_samples": 5}}
 
 
 def test_supports_predict_matches_reality():
+    """DBSCAN and Ward linkage only label the rows they were fitted on, which is why
+    they cannot serve live predictions in the application."""
     Z, _ = blobs(30)
     for name, expected in SUPPORTS_PREDICT.items():
-        model = make_model(name, seed=42, **({"n_components": 2} if name == "gmm"
-                                             else {"n_clusters": 2}))
-        model.fit(Z)
-        assert hasattr(model, "predict") is expected, name
+        make_model(name, seed=42, **PARAMS_FOR_TWO_GROUPS[name]).fit(Z)
+        assert hasattr(make_model(name, 42, **PARAMS_FOR_TWO_GROUPS[name]),
+                       "predict") is expected, name
 
 
 def test_describe_is_readable_and_sorted():
@@ -69,6 +83,7 @@ def test_describe_is_readable_and_sorted():
     assert describe("gmm", n_components=3) == "covariance_type=full, n_components=3"
 
 
+# ----------------------------------------------------------- GMM behaviour
 def test_gmm_recovers_planted_groups():
     Z, truth = blobs()
     labels = make_model("gmm", seed=42, n_components=3).fit(Z).predict(Z)

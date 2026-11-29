@@ -1,4 +1,3 @@
-
 import argparse
 import itertools
 import time
@@ -12,14 +11,15 @@ import pandas as pd
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.pipeline import Pipeline
 
-from src.clustering.algorithms import ALGORITHMS, describe, make_model
+from src.clustering.algorithms import ALGORITHMS, SUPPORTS_N_INIT, describe, make_model
 from src.clustering.common import (ART_DIR, OUT_DIR, eval_sample, fit_preprocessor,
                                    load_cluster_data, plot_pca, profile, score_eval, settings)
 
 # Which number each algorithm is tuned on, and whether lower or higher wins.
 CRITERION = {"kmeans": ("silhouette", "max"),
              "gmm": ("bic_train", "min"),
-             "agglomerative": ("silhouette", "max")}
+             "agglomerative": ("silhouette", "max"),
+             "dbscan": ("silhouette", "max")}
 
 # Restarts used for every tuned configuration. This is a robustness setting, not a tuned
 # parameter: more restarts can only help, so searching over it would be meaningless.
@@ -32,17 +32,20 @@ def param_grid(space: dict) -> list[dict]:
     return [dict(zip(keys, values)) for values in itertools.product(*(space[k] for k in keys))]
 
 
-def evaluate_config(name: str, params: dict, Z_fit, Z_eval, seed: int) -> dict:
-    """Fit one configuration and score it. A configuration that cannot be fitted (for
-    example a singular covariance) is recorded as invalid instead of stopping the search."""
-    row = {**params, "n_init": TUNING_N_INIT if name != "agglomerative" else 1}
+def evaluate_config(name: str, params: dict, Z_fit, Z_eval, seed: int, eval_pos=None) -> dict:
+    extra = {"n_init": TUNING_N_INIT} if name in SUPPORTS_N_INIT else {}
+    row = {**params, **extra}
     t0 = time.time()
     try:
-        extra = {} if name == "agglomerative" else {"n_init": TUNING_N_INIT}
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConvergenceWarning)
             model = make_model(name, seed, **params, **extra).fit(Z_fit)
-        labels = model.predict(Z_eval) if hasattr(model, "predict") else model.labels_
+        if hasattr(model, "predict"):
+            labels = model.predict(Z_eval)
+        elif eval_pos is not None:
+            labels = model.labels_[eval_pos]
+        else:
+            labels = model.labels_
         row.update(score_eval(Z_eval, labels))
         if name == "gmm":
             row["bic_train"] = model.bic(Z_fit)
@@ -56,37 +59,47 @@ def evaluate_config(name: str, params: dict, Z_fit, Z_eval, seed: int) -> dict:
     return row
 
 
-def eligible(res: pd.DataFrame, min_pct: float) -> pd.Series:
-    """A configuration counts only if it fitted and every cluster is big enough."""
-    return (res["failed"] == "") & (res["smallest_cluster_pct"] >= min_pct)
+def eligible(res: pd.DataFrame, name: str, st: dict) -> pd.Series:
+    ok = res["failed"].fillna("") == ""
+    ok &= res.get("n_clusters", pd.Series(0, index=res.index)).fillna(0) >= 2
+    if name == "dbscan":
+        ok &= res["noise_pct"].fillna(100.0) <= st["dbscan_max_noise_pct"]
+        ok &= res["n_clusters"].fillna(10**6) <= st["dbscan_max_clusters"]
+        ok &= res["largest_cluster_pct"].fillna(100.0) <= st["dbscan_max_largest_pct"]
+    else:
+        ok &= res["smallest_cluster_pct"].fillna(0.0) >= st["min_cluster_pct"]
+    return ok
 
 
-def pick_best(res: pd.DataFrame, name: str, min_pct: float) -> tuple[dict, str]:
+def pick_best(res: pd.DataFrame, name: str, st: dict) -> tuple[dict, str]:
     """Best eligible configuration by the algorithm's own criterion.
     Returns (parameters, a sentence explaining the choice)."""
     metric, direction = CRITERION[name]
-    ok = res[eligible(res, min_pct)]
+    ok = res[eligible(res, name, st)]
     if ok.empty:
-        raise RuntimeError(f"No configuration left every cluster above {min_pct}% of rows")
+        raise RuntimeError(f"No configuration of '{name}' produced a usable segmentation "
+                           "under the limits in config.yaml")
     best = ok.loc[ok[metric].idxmin() if direction == "min" else ok[metric].idxmax()]
-    space_cols = [c for c in res.columns if c not in METRIC_COLUMNS]
-    params = {c: best[c] for c in space_cols if c != "n_init"}
-    params = {k: (int(v) if isinstance(v, (np.integer,)) else v) for k, v in params.items()}
+    space_cols = [c for c in res.columns if c not in METRIC_COLUMNS and c != "n_init"]
+    plain = lambda v: (int(v) if isinstance(v, np.integer)
+                       else float(v) if isinstance(v, np.floating) else v)
+    params = {c: plain(best[c]) for c in space_cols}
     why = (f"{metric}={best[metric]:,.4g} ({direction}) among {len(ok)} of {len(res)} "
-           f"configurations with every cluster >= {min_pct}% of rows")
+           f"configurations that produced a usable segmentation")
     return params, why
 
 
 METRIC_COLUMNS = {"silhouette", "davies_bouldin", "calinski_harabasz", "smallest_cluster_pct",
-                  "n_clusters", "bic_train", "aic_train", "mean_max_proba_train", "converged",
-                  "failed", "fit_seconds"}
+                  "largest_cluster_pct", "n_clusters", "noise_pct", "bic_train", "aic_train",
+                  "mean_max_proba_train", "converged", "failed", "fit_seconds"}
 
 
-def plot_gmm_search(res: pd.DataFrame, best: dict, path: Path, min_pct: float) -> None:
+def plot_gmm_search(res: pd.DataFrame, best: dict, path: Path, st: dict) -> None:
     """BIC against the number of components, one line per covariance shape, one panel per
     initialisation. Lower is better. A hollow marker means the configuration was rejected
-    because one of its clusters held less than min_pct of the bookings, which is why the
-    chosen point (star) is not always the lowest point on the curve."""
+    because one of its clusters held less than min_cluster_pct of the bookings, which is
+    why the chosen point (star) is not always the lowest point on the curve."""
+    min_pct = st["min_cluster_pct"]
     inits = sorted(res["init_params"].unique())
     fig, axes = plt.subplots(1, len(inits), figsize=(6.5 * len(inits), 4.5), squeeze=False)
     for ax, init in zip(axes[0], inits):
@@ -94,7 +107,7 @@ def plot_gmm_search(res: pd.DataFrame, best: dict, path: Path, min_pct: float) -
         for cov, grp in part.groupby("covariance_type"):
             grp = grp.sort_values("n_components")
             line, = ax.plot(grp["n_components"], grp["bic_train"], marker="o", ms=6, label=cov)
-            bad = grp[~eligible(grp, min_pct)]
+            bad = grp[~eligible(grp, "gmm", st)]
             ax.plot(bad["n_components"], bad["bic_train"], ls="none", marker="o", ms=6,
                     mfc="white", mec=line.get_color(), mew=1.5)
         if best.get("init_params") == init:
@@ -105,6 +118,35 @@ def plot_gmm_search(res: pd.DataFrame, best: dict, path: Path, min_pct: float) -
         ax.legend(title="covariance", loc="upper right", fontsize=8)
     fig.suptitle(f"GMM search: BIC by number of components "
                  f"(hollow = a cluster below {min_pct:g}% of bookings, so not eligible)")
+    fig.tight_layout(); fig.savefig(path, dpi=150); plt.close(fig)
+
+
+def plot_dbscan_search(res: pd.DataFrame, best: dict, path: Path, st: dict) -> None:
+    """Three views of the DBSCAN search against eps, one line per min_samples:
+    the silhouette it is ranked on, how many clusters it found, and how much data it
+    threw away as noise. Hollow markers are configurations the limits rejected, which
+    is why the chosen point (star) is far from the highest silhouette."""
+    ok = eligible(res, "dbscan", st)
+    panels = [("silhouette", "silhouette on clustered rows (higher = better)", False),
+              ("n_clusters", "clusters found", True),
+              ("noise_pct", "% of bookings left as noise", False)]
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.5))
+    for ax, (col, label, log) in zip(axes, panels):
+        for ms, grp in res.groupby("min_samples"):
+            grp = grp.sort_values("eps")
+            line, = ax.plot(grp["eps"], grp[col], marker="o", ms=5, label=f"min_samples={ms}")
+            bad = grp[~ok.loc[grp.index]]
+            ax.plot(bad["eps"], bad[col], ls="none", marker="o", ms=5,
+                    mfc="white", mec=line.get_color(), mew=1.5)
+        if best is not None:
+            ax.plot(best["eps"], best[col], ls="none", marker="*", ms=20, c="black")
+        if log:
+            ax.set_yscale("log")
+        ax.set_xlabel("eps (neighbourhood radius)"); ax.set_ylabel(label)
+    axes[1].axhline(st["dbscan_max_clusters"], ls="--", c="grey", lw=1)
+    axes[2].axhline(st["dbscan_max_noise_pct"], ls="--", c="grey", lw=1)
+    axes[0].legend(fontsize=8)
+    fig.suptitle("DBSCAN search (hollow = rejected by the limits; star = chosen)")
     fig.tight_layout(); fig.savefig(path, dpi=150); plt.close(fig)
 
 
@@ -120,7 +162,7 @@ def main() -> None:
     print("1) load -> clean -> engineer -> team split")
     cfg, train, val, numeric, categorical = load_cluster_data()
     st = settings(cfg)
-    seed, min_pct = st["seed"], st["min_cluster_pct"]
+    seed = st["seed"]
     space = (cfg.get("clustering", {}) or {}).get(name)
     if not space:
         raise SystemExit(f"config.yaml has no clustering.{name} search space")
@@ -128,29 +170,35 @@ def main() -> None:
     pre, Z_tr, _ = fit_preprocessor(train, val, numeric, categorical)
     ev = eval_sample(train, seed, st["eval_sample_size"])
     Z_ev = pre.transform(ev[numeric + categorical])
+    # Algorithms with no predict() are fitted on the whole training set; the evaluation
+    # rows are a subset of it, so their labels are read back out by position.
+    eval_pos = train.index.get_indexer(ev.index)
 
     grid = param_grid(space)
-    print(f"2) search {len(grid)} configurations of '{name}' "
-          f"(n_init={TUNING_N_INIT}); ranked by {CRITERION[name][0]} ({CRITERION[name][1]})")
+    metric, direction = CRITERION[name]
+    print(f"2) search {len(grid)} configurations of '{name}'; "
+          f"ranked by {metric} ({direction})")
     rows = []
     for i, params in enumerate(grid, 1):
-        row = evaluate_config(name, params, Z_tr, Z_ev, seed)
+        row = evaluate_config(name, params, Z_tr, Z_ev, seed, eval_pos)
         rows.append(row)
-        flag = "FAILED" if row["failed"] else ("ok   " if row["smallest_cluster_pct"] >= min_pct
-                                               else "small")
-        metric = CRITERION[name][0]
-        value = row.get(metric, float("nan"))
-        print(f"   [{i:3d}/{len(grid)}] {flag} {describe(name, **params):55s} "
-              f"{metric}={value:>12,.4g} smallest={row.get('smallest_cluster_pct', float('nan')):5.2f}%")
+        print(f"   [{i:3d}/{len(grid)}] {describe(name, **params):52s} "
+              f"{metric}={row.get(metric, float('nan')):>12,.4g} "
+              f"clusters={row.get('n_clusters', -1):>4} "
+              f"noise={row.get('noise_pct', float('nan')):5.1f}% "
+              f"largest={row.get('largest_cluster_pct', float('nan')):5.1f}%"
+              f"{'  FAILED' if row['failed'] else ''}")
     res = pd.DataFrame(rows)
     res.to_csv(OUT_DIR / f"tuning_{name}.csv", index=False)
+    n_ok = int(eligible(res, name, st).sum())
+    print(f"   {n_ok} of {len(res)} configurations produced a usable segmentation")
 
-    best_params, why = pick_best(res, name, min_pct)
+    best_params, why = pick_best(res, name, st)
     print(f"3) best: {describe(name, **best_params)}\n   chosen by {why}")
 
     print("4) refit the winner and save it")
     t0 = time.time()
-    extra = {} if name == "agglomerative" else {"n_init": TUNING_N_INIT}
+    extra = {"n_init": TUNING_N_INIT} if name in SUPPORTS_N_INIT else {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ConvergenceWarning)
         model = make_model(name, seed, **best_params, **extra).fit(Z_tr)
@@ -159,15 +207,19 @@ def main() -> None:
     joblib.dump(Pipeline([("pre", pre), (name, model)]), ART_DIR / f"{name}_tuned.joblib")
 
     if name == "gmm":
-        best_row = {**best_params, "_bic": model.bic(Z_tr)}
-        plot_gmm_search(res, best_row, OUT_DIR / "05_gmm_bic.png", min_pct)
-    plot_pca(Z_tr, labels, seed, OUT_DIR / f"06_{name}_tuned_pca.png",
+        plot_gmm_search(res, {**best_params, "_bic": model.bic(Z_tr)},
+                        OUT_DIR / "05_gmm_bic.png", st)
+    if name == "dbscan":
+        chosen = res[eligible(res, name, st)]
+        chosen = chosen.loc[chosen[metric].idxmax()]
+        plot_dbscan_search(res, chosen, OUT_DIR / "09_dbscan_search.png", st)
+    plot_pca(Z_tr, labels, seed, OUT_DIR / f"{name}_tuned_pca.png",
              title=f"{name} tuned ({describe(name, **best_params)}) in PCA 2-D space")
     profile(train, labels, numeric, categorical).to_csv(
         OUT_DIR / f"cluster_profiles_{name}_tuned.csv")
 
     print("5) score the winner on the shared evaluation sample")
-    lab_ev = model.predict(Z_ev) if hasattr(model, "predict") else model.labels_
+    lab_ev = model.predict(Z_ev) if hasattr(model, "predict") else labels[eval_pos]
     row = {"algorithm": name, "config": "tuned", "params": describe(name, **best_params),
            **score_eval(Z_ev, lab_ev), "fit_seconds": round(fit_seconds, 4)}
     if name == "gmm":
