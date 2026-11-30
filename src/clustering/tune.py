@@ -11,7 +11,16 @@ import pandas as pd
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.pipeline import Pipeline
 
-from src.clustering.algorithms import ALGORITHMS, SUPPORTS_N_INIT, describe, make_model
+from sklearn.neighbors import NearestCentroid
+
+
+def extender(Z_fit, labels):
+    """Nearest-centre classifier that extends the sample's clusters to new rows."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        return NearestCentroid().fit(Z_fit, labels)
+from src.clustering.algorithms import (ALGORITHMS, SUPPORTS_N_INIT, describe,
+                                       make_model)
 from src.clustering.common import (ART_DIR, OUT_DIR, eval_sample, fit_preprocessor,
                                    load_cluster_data, plot_pca, profile, score_eval, settings)
 
@@ -68,6 +77,10 @@ def eligible(res: pd.DataFrame, name: str, st: dict) -> pd.Series:
         ok &= res["largest_cluster_pct"].fillna(100.0) <= st["dbscan_max_largest_pct"]
     else:
         ok &= res["smallest_cluster_pct"].fillna(0.0) >= st["min_cluster_pct"]
+    if name == "agglomerative":
+        # Ward k=2 splits off ~2% repeat corporate guests from one 98% blob: top
+        # silhouette, but not a segmentation. Same 'one blob' limit DBSCAN uses.
+        ok &= res["largest_cluster_pct"].fillna(100.0) <= st.get("max_largest_pct", 80.0)
     return ok
 
 
@@ -81,6 +94,10 @@ def pick_best(res: pd.DataFrame, name: str, st: dict) -> tuple[dict, str]:
                            "under the limits in config.yaml")
     best = ok.loc[ok[metric].idxmin() if direction == "min" else ok[metric].idxmax()]
     space_cols = [c for c in res.columns if c not in METRIC_COLUMNS and c != "n_init"]
+    # "n_clusters" is both a metric column and a real parameter of some algorithms
+    # (agglomerative always returns exactly the number asked for), so keep it for those.
+    if name == "agglomerative":
+        space_cols.append("n_clusters")
     plain = lambda v: (int(v) if isinstance(v, np.integer)
                        else float(v) if isinstance(v, np.floating) else v)
     params = {c: plain(best[c]) for c in space_cols}
@@ -178,9 +195,13 @@ def main() -> None:
     metric, direction = CRITERION[name]
     print(f"2) search {len(grid)} configurations of '{name}'; "
           f"ranked by {metric} ({direction})")
+    # Agglomerative needs O(n^2) memory, so it is fitted on the shared evaluation sample
+    # itself (see agglomerative_baseline.py); its labels_ are then the evaluation labels.
+    sample_fit = name == "agglomerative"
+    Z_fit, fit_pos = (Z_ev, None) if sample_fit else (Z_tr, eval_pos)
     rows = []
     for i, params in enumerate(grid, 1):
-        row = evaluate_config(name, params, Z_tr, Z_ev, seed, eval_pos)
+        row = evaluate_config(name, params, Z_fit, Z_ev, seed, fit_pos)
         rows.append(row)
         print(f"   [{i:3d}/{len(grid)}] {describe(name, **params):52s} "
               f"{metric}={row.get(metric, float('nan')):>12,.4g} "
@@ -201,10 +222,16 @@ def main() -> None:
     extra = {"n_init": TUNING_N_INIT} if name in SUPPORTS_N_INIT else {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ConvergenceWarning)
-        model = make_model(name, seed, **best_params, **extra).fit(Z_tr)
+        model = make_model(name, seed, **best_params, **extra).fit(Z_fit)
     fit_seconds = time.time() - t0
-    labels = model.predict(Z_tr) if hasattr(model, "predict") else model.labels_
-    joblib.dump(Pipeline([("pre", pre), (name, model)]), ART_DIR / f"{name}_tuned.joblib")
+    if sample_fit:
+        # extend the sample's clusters to all train rows by nearest cluster centre
+        saved = extender(Z_ev, model.labels_)
+        labels = saved.predict(Z_tr)
+    else:
+        saved = model
+        labels = model.predict(Z_tr) if hasattr(model, "predict") else model.labels_
+    joblib.dump(Pipeline([("pre", pre), (name, saved)]), ART_DIR / f"{name}_tuned.joblib")
 
     if name == "gmm":
         plot_gmm_search(res, {**best_params, "_bic": model.bic(Z_tr)},
@@ -219,7 +246,10 @@ def main() -> None:
         OUT_DIR / f"cluster_profiles_{name}_tuned.csv")
 
     print("5) score the winner on the shared evaluation sample")
-    lab_ev = model.predict(Z_ev) if hasattr(model, "predict") else labels[eval_pos]
+    if sample_fit:
+        lab_ev = model.labels_
+    else:
+        lab_ev = model.predict(Z_ev) if hasattr(model, "predict") else labels[eval_pos]
     row = {"algorithm": name, "config": "tuned", "params": describe(name, **best_params),
            **score_eval(Z_ev, lab_ev), "fit_seconds": round(fit_seconds, 4)}
     if name == "gmm":
