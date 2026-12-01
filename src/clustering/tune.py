@@ -96,7 +96,7 @@ def pick_best(res: pd.DataFrame, name: str, st: dict) -> tuple[dict, str]:
     space_cols = [c for c in res.columns if c not in METRIC_COLUMNS and c != "n_init"]
     # "n_clusters" is both a metric column and a real parameter of some algorithms
     # (agglomerative always returns exactly the number asked for), so keep it for those.
-    if name == "agglomerative":
+    if name in ("kmeans", "agglomerative"):
         space_cols.append("n_clusters")
     plain = lambda v: (int(v) if isinstance(v, np.integer)
                        else float(v) if isinstance(v, np.floating) else v)
@@ -192,6 +192,7 @@ def main() -> None:
     eval_pos = train.index.get_indexer(ev.index)
 
     grid = param_grid(space)
+    tune_extra = {"n_init": TUNING_N_INIT} if name in SUPPORTS_N_INIT else {}
     metric, direction = CRITERION[name]
     print(f"2) search {len(grid)} configurations of '{name}'; "
           f"ranked by {metric} ({direction})")
@@ -203,7 +204,7 @@ def main() -> None:
     for i, params in enumerate(grid, 1):
         row = evaluate_config(name, params, Z_fit, Z_ev, seed, fit_pos)
         rows.append(row)
-        print(f"   [{i:3d}/{len(grid)}] {describe(name, **params):52s} "
+        print(f"   [{i:3d}/{len(grid)}] {describe(name, **params, **tune_extra):52s} "
               f"{metric}={row.get(metric, float('nan')):>12,.4g} "
               f"clusters={row.get('n_clusters', -1):>4} "
               f"noise={row.get('noise_pct', float('nan')):5.1f}% "
@@ -215,7 +216,7 @@ def main() -> None:
     print(f"   {n_ok} of {len(res)} configurations produced a usable segmentation")
 
     best_params, why = pick_best(res, name, st)
-    print(f"3) best: {describe(name, **best_params)}\n   chosen by {why}")
+    print(f"3) best: {describe(name, **best_params, **tune_extra)}\n   chosen by {why}")
 
     print("4) refit the winner and save it")
     t0 = time.time()
@@ -241,7 +242,7 @@ def main() -> None:
         chosen = chosen.loc[chosen[metric].idxmax()]
         plot_dbscan_search(res, chosen, OUT_DIR / "09_dbscan_search.png", st)
     plot_pca(Z_tr, labels, seed, OUT_DIR / f"{name}_tuned_pca.png",
-             title=f"{name} tuned ({describe(name, **best_params)}) in PCA 2-D space")
+             title=f"{name} tuned ({describe(name, **best_params, **tune_extra)}) in PCA 2-D space")
     profile(train, labels, numeric, categorical).to_csv(
         OUT_DIR / f"cluster_profiles_{name}_tuned.csv")
 
@@ -250,7 +251,7 @@ def main() -> None:
         lab_ev = model.labels_
     else:
         lab_ev = model.predict(Z_ev) if hasattr(model, "predict") else labels[eval_pos]
-    row = {"algorithm": name, "config": "tuned", "params": describe(name, **best_params),
+    row = {"algorithm": name, "config": "tuned", "params": describe(name, **best_params, **tune_extra),
            **score_eval(Z_ev, lab_ev), "fit_seconds": round(fit_seconds, 4)}
     if name == "gmm":
         row["bic_train"] = model.bic(Z_tr)
