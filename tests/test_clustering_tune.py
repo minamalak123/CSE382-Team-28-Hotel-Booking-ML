@@ -84,8 +84,8 @@ def test_pick_best_takes_the_lowest_bic_for_gmm():
 
 
 def test_pick_best_takes_the_highest_silhouette_for_kmeans():
-    res = results(n_clusters_param=[2, 3], silhouette=[0.2, 0.6])
-    assert pick_best(res, "kmeans", ST)[0] == {"n_clusters_param": 3}
+    res = results(n_clusters=[3, 4], silhouette=[0.2, 0.6])
+    assert pick_best(res, "kmeans", ST)[0] == {"n_clusters": 4}
 
 
 def test_pick_best_skips_a_better_score_with_a_tiny_cluster():
