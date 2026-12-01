@@ -8,3 +8,4 @@ joblib
 jupyter
 pytest
 xgboost
+scipy

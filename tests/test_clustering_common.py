@@ -108,7 +108,7 @@ def test_settings_defaults_and_config_override():
     assert d == {"seed": 7, "min_cluster_pct": MIN_CLUSTER_PCT,
                  "silhouette_sample_size": 10_000, "eval_sample_size": EVAL_SAMPLE,
                  "dbscan_max_noise_pct": 30.0, "dbscan_max_clusters": 20,
-                 "dbscan_max_largest_pct": 80.0}
+                 "dbscan_max_largest_pct": 80.0, "max_largest_pct": 80.0}
     o = settings({**base, "clustering": {"eval_sample_size": 123, "min_cluster_pct": 5}})
     assert o["eval_sample_size"] == 123 and o["min_cluster_pct"] == 5.0
 

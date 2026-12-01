@@ -29,6 +29,8 @@ def settings(cfg: dict) -> dict:
     return {
         "seed": cfg["project"]["random_seed"],
         "min_cluster_pct": float(c.get("min_cluster_pct", MIN_CLUSTER_PCT)),
+        # agglomerative only: reject 'one giant cluster + specks' solutions
+        "max_largest_pct": float(c.get("max_largest_pct", 80.0)),
         "silhouette_sample_size": int(c.get("silhouette_sample_size", SIL_SAMPLE)),
         "eval_sample_size": int(c.get("eval_sample_size", EVAL_SAMPLE)),
         # DBSCAN-only limits (see config.yaml for why they replace min_cluster_pct)
