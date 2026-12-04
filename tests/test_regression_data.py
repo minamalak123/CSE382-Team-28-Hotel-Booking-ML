@@ -1,19 +1,9 @@
-"""
-Tests for src/regression/data.py.
-Run from project root:  python -m pytest tests/test_regression_data.py -q
-
-All tests use the real data/raw/H2.csv and artifacts/split_indices.csv and are
-skipped if either file is missing. Tampered split files are written to a pytest
-temporary folder; the real split file is only read.
-"""
 from pathlib import Path
-
 import pandas as pd
 import pytest
-
 from src.data.eda import load_config, load_h2
 from src.data.split import SPLIT_FILE, clean_rows, twin_groups
-from src.regression.data import check_split_artifact, load_regression_frames
+from src.regression.data import check_split_artifact, load_regression_frames, load_test_frame
 
 RAW = Path("data/raw/H2.csv")
 
@@ -64,7 +54,6 @@ def test_wrong_counts_fail(cfg, labels, tmp_path):
 
 
 def test_twins_in_different_splits_fail(cfg, labels, tmp_path):
-    """Swap one train twin with one val row, so the counts stay correct."""
     df = clean_rows(load_h2(RAW), cfg["data"]["max_valid_adr"])
     groups = twin_groups(df)
     size = groups.map(groups.value_counts())
@@ -82,3 +71,34 @@ def test_loader_returns_only_train_and_val(cfg, labels):
     assert set(train.index) == set(labels[labels == "train"].index)
     assert set(val.index) == set(labels[labels == "val"].index)
     assert {"TotalNights", "ArrivalDayOfWeek", "HasCompany"} <= set(train.columns)
+
+
+def test_test_loader_returns_only_test_rows(cfg, labels):
+    test = load_test_frame(cfg)
+    assert set(test.index) == set(labels[labels == "test"].index)
+    assert not set(test.index) & set(labels[labels != "test"].index)
+    assert {"TotalNights", "ArrivalDayOfWeek", "HasCompany"} <= set(test.columns)
+
+
+def test_only_final_eval_uses_the_test_loader():
+    """A guard against accidents: no other src module may mention the test loader."""
+    users = {p.as_posix() for p in Path("src").rglob("*.py")
+             if "load_test_frame" in p.read_text(encoding="utf-8")}
+    assert users - {"src/regression/final_eval.py"} == {"src/regression/data.py"}
+
+
+def test_expected_counts_come_from_the_summary_file(cfg, tmp_path):
+    summary = tmp_path / "split_summary.csv"
+    pd.DataFrame({"split": ["train", "val", "test"],
+                  "rows": [47_495, 15_834, 15_833]}).to_csv(summary, index=False)
+    with pytest.raises(ValueError, match="row counts"):
+        check_split_artifact(cfg, summary_file=summary)
+
+
+def test_missing_summary_file_fails(cfg, tmp_path):
+    with pytest.raises(FileNotFoundError, match="python -m src.data.split"):
+        check_split_artifact(cfg, summary_file=tmp_path / "nope.csv")
+
+
+def test_report_order_is_train_val_test(cfg):
+    assert check_split_artifact(cfg)["split"].tolist() == ["train", "val", "test"]
