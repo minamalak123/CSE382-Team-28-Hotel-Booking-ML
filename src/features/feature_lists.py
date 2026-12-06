@@ -102,7 +102,7 @@ _SPEC = {
     },
     "clustering": {
         "numeric": ["LeadTime", "TotalNights", "TotalGuests", "ADR", "IsRepeatedGuest",
-                    "PreviousBookingsNotCanceled", "TotalOfSpecialRequests"],
+                    "TotalOfSpecialRequests"],
         "categorical": ["MarketSegment", "CustomerType"],
     },
 }

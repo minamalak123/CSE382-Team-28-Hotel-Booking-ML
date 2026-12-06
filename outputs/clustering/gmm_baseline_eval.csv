@@ -1,2 +1,2 @@
 algorithm,config,params,silhouette,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,bic_train,mean_max_proba_train,fit_seconds
-gmm,baseline,"covariance_type=full, n_components=5",0.0703,2.2781,507.9576,2.76,52.12,5,0.0,-5527993.3896,0.9972,1.1236
+gmm,baseline,"covariance_type=full, n_components=5",0.1526,2.1108,672.515,5.14,32.98,5,0.0,368557.3741,0.9894,0.6501

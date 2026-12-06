@@ -5,19 +5,17 @@ matplotlib.use("Agg")  # headless: save files, never open windows
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.compose import ColumnTransformer
 from sklearn.decomposition import PCA
 from sklearn.metrics import calinski_harabasz_score, davies_bouldin_score, silhouette_score
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
 from src.data.eda import CONFIG_PATH, load_config, load_h2
 from src.data.split import clean_rows, load_split
 from src.features.feature_lists import add_engineered_features, get_feature_lists
+from src.features.preprocess import CLUSTER_BINARY, CLUSTER_PCA_VAR, build_clustering_preprocessor
 
 OUT_DIR = Path("outputs/clustering")
 ART_DIR = Path("artifacts")
-SKEWED = ["LeadTime", "TotalNights", "PreviousBookingsNotCanceled", "TotalOfSpecialRequests"]
 SIL_SAMPLE = 10_000      # silhouette costs O(n^2); a fixed-seed sample keeps it fast
 MIN_CLUSTER_PCT = 2.0    # a "segment" smaller than this is a niche, not a customer group
 EVAL_SAMPLE = 5_000      # shared rows on which every algorithm is compared
@@ -68,17 +66,17 @@ def load_cluster_data(cfg: dict | None = None):
 
 
 #  preprocessing
-def build_preprocessor(numeric, categorical) -> ColumnTransformer:
-    """log1p + scale for skewed numbers, scale for the rest, one-hot for categories.
+def build_preprocessor(
+    numeric,
+    categorical,
+    pca_var: float | None = CLUSTER_PCA_VAR,
+    random_state: int = 42,
+) -> Pipeline:
+    """Unified clustering preprocessor (see src.features.preprocess.build_clustering_preprocessor).
     Always fit on TRAIN rows only."""
-    skewed = [c for c in numeric if c in SKEWED]
-    plain = [c for c in numeric if c not in SKEWED]
-    return ColumnTransformer([
-        ("log_scale", Pipeline([("log", FunctionTransformer(np.log1p)),
-                                ("scale", StandardScaler())]), skewed),
-        ("scale", StandardScaler(), plain),
-        ("onehot", OneHotEncoder(handle_unknown="ignore", sparse_output=False), categorical),
-    ])
+    return build_clustering_preprocessor(
+        list(numeric), list(categorical), pca_var=pca_var, random_state=random_state
+    )
 
 
 def fit_preprocessor(train, val, numeric, categorical):

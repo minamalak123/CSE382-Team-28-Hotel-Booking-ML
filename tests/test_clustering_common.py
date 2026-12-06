@@ -5,9 +5,10 @@ import pytest
 
 from sklearn.metrics import silhouette_score
 
-from src.clustering.common import (EVAL_SAMPLE, MIN_CLUSTER_PCT, SKEWED, build_preprocessor,
-                                   clustering_filter, eval_sample, fit_preprocessor, profile,
-                                   score, score_eval, settings, smallest_cluster_pct)
+from src.clustering.common import (CLUSTER_BINARY, EVAL_SAMPLE, MIN_CLUSTER_PCT,
+                                   build_preprocessor, clustering_filter, eval_sample,
+                                   fit_preprocessor, profile, score, score_eval, settings,
+                                   smallest_cluster_pct)
 from src.clustering.kmeans_baseline import pick_k
 from src.features.feature_lists import add_engineered_features, get_feature_lists
 from tests.fakes import fake_raw_bookings
@@ -50,22 +51,33 @@ def test_filter_drops_zero_nights_and_free_stays_keeps_ids():
 
 def test_preprocessor_shape_and_no_missing():
     df = fake_train()
+    df.loc[df.index[0], "ADR"] = np.nan
+    df.loc[df.index[1], "MarketSegment"] = None
+    pre_no_pca = build_preprocessor(NUM, CAT, pca_var=None).fit(df[NUM + CAT])
+    Z_raw = pre_no_pca.transform(df[NUM + CAT])
+    assert Z_raw.shape[0] == len(df)
+    assert not np.isnan(Z_raw).any()
+
     pre = build_preprocessor(NUM, CAT).fit(df[NUM + CAT])
     Z = pre.transform(df[NUM + CAT])
-    n_onehot = sum(df[c].nunique() for c in CAT)
-    assert Z.shape == (len(df), len(NUM) + n_onehot)
+    assert Z.shape[0] == len(df)
+    assert 2 <= Z.shape[1] <= Z_raw.shape[1]
     assert not np.isnan(Z).any()
 
 
-def test_preprocessor_scales_numeric_columns_on_train():
+def test_preprocessor_scales_continuous_and_preserves_binary():
     df = fake_train()
-    pre = build_preprocessor(NUM, CAT).fit(df[NUM + CAT])
-    Z = pre.transform(df[NUM + CAT])[:, :len(NUM)]         # numeric block comes first
-    # output order = skewed columns first, then the plain ones (see build_preprocessor)
-    order = [c for c in NUM if c in SKEWED] + [c for c in NUM if c not in SKEWED]
-    varying = df[order].nunique().values > 1
-    assert np.allclose(Z[:, varying].mean(axis=0), 0, atol=1e-6)
-    assert np.allclose(Z[:, varying].std(axis=0), 1, atol=1e-6)
+    pre = build_preprocessor(NUM, CAT, pca_var=None).fit(df[NUM + CAT])
+    Z = pre.transform(df[NUM + CAT])
+    cont = [c for c in NUM if c not in CLUSTER_BINARY]
+    binary = [c for c in NUM if c in CLUSTER_BINARY]
+    Z_cont = Z[:, :len(cont)]
+    varying = df[cont].nunique().values > 1
+    assert np.allclose(Z_cont[:, varying].mean(axis=0), 0, atol=1e-6)
+    assert np.allclose(Z_cont[:, varying].std(axis=0), 1, atol=1e-6)
+    # binary column is weighted (0.5) and NOT z-scored into huge values
+    Z_bin = Z[:, len(cont):len(cont) + len(binary)]
+    assert np.all((Z_bin >= 0.0) & (Z_bin <= 0.5))
 
 
 def test_score_rewards_clear_clusters_and_penalises_random_ones():
@@ -148,7 +160,9 @@ def test_real_data_rows_and_dimensions():
     _, train, val, numeric, categorical = load_cluster_data()
     assert len(train) == 46_867 and len(val) == 15_601     # after the 0-night / ADR<=0 filter
     pre = build_preprocessor(numeric, categorical).fit(train[numeric + categorical])
-    assert pre.transform(val[numeric + categorical]).shape[1] == 19
+    Z_val = pre.transform(val[numeric + categorical])
+    assert 4 <= Z_val.shape[1] <= 12
+    assert not np.isnan(Z_val).any()
 
 
 @pytest.mark.skipif(not (RAW.exists() and SPLIT.exists()),

@@ -1,2 +1,2 @@
 algorithm,config,params,silhouette,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,extension_agreement_pct,fit_seconds
-agglomerative,baseline,"linkage=ward, n_clusters=5",0.192,1.487,996.2891,2.28,49.2,5,0.0,90.38,0.7466
+agglomerative,baseline,"linkage=ward, n_clusters=5",0.2449,1.4041,1082.3652,10.7,38.16,5,0.0,94.16,0.3413
