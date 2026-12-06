@@ -46,7 +46,7 @@ def main() -> None:
     st = settings(cfg)
     seed = st["seed"]
 
-    pre, Z_tr, Z_va = fit_preprocessor(train, val, numeric, categorical)
+    pre, Z_tr, Z_va = fit_preprocessor(train, val, numeric, categorical, st)
     print(f"2) {Z_tr.shape[0]:,} train rows x {Z_tr.shape[1]} dimensions")
 
     print(f"3) fit baseline GMM ({describe(NAME)})")

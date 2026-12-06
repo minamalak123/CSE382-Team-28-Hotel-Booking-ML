@@ -1,11 +1,16 @@
-cluster,size,size_pct,median_LeadTime,median_TotalNights,median_TotalGuests,median_ADR,median_IsRepeatedGuest,median_TotalOfSpecialRequests,top_MarketSegment,top_CustomerType,non_refund_share_profile_only,cancel_rate_profile_only
--1,93,0.2,42.0,2.0,2.0,12.0,0.0,0.0,Groups,Transient,0.097,0.409
-0,2256,4.8,20.0,2.0,1.0,95.5,0.0,1.0,Online TA,Transient,0.002,0.18
-1,13041,27.8,70.0,3.0,2.0,106.33,0.0,1.0,Online TA,Transient,0.0,0.215
-2,6831,14.6,42.0,2.0,1.0,90.0,0.0,0.0,Offline TA/TO,Transient,0.264,0.45
-3,18818,40.2,104.0,3.0,2.0,90.95,0.0,0.0,Online TA,Transient,0.323,0.604
-4,2302,4.9,74.0,3.0,3.0,154.05,0.0,0.0,Online TA,Transient,0.006,0.545
-5,3463,7.4,67.0,3.0,3.0,148.91,0.0,1.0,Online TA,Transient,0.0,0.237
-6,21,0.0,40.0,3.0,2.0,12.0,0.0,1.0,Online TA,Transient,0.0,0.143
-7,23,0.0,7.0,2.0,1.0,6.0,0.0,0.0,Groups,Transient,0.0,0.391
-8,19,0.0,0.0,1.0,2.0,12.0,0.0,0.0,Direct,Transient,0.0,0.368
+cluster,size,size_pct,median_LeadTime,median_TotalNights,median_TotalGuests,median_ADR,median_TotalOfSpecialRequests,median_IsReturning,top_MarketSegment,top_CustomerType,non_refund_share_profile_only,cancel_rate_profile_only
+-1,1075,2.3,9.0,2.0,2.0,90.0,0.0,0.0,Offline TA/TO,Transient,0.054,0.237
+0,20897,44.6,61.0,3.0,2.0,116.1,1.0,0.0,Online TA,Transient,0.0,0.393
+1,3502,7.5,97.5,2.0,2.0,75.0,0.0,0.0,Groups,Transient-Party,0.109,0.306
+2,5814,12.4,105.0,3.0,2.0,90.0,0.0,0.0,Offline TA/TO,Transient,0.515,0.589
+3,1217,2.6,120.0,3.0,2.0,103.22,1.0,0.0,Online TA,Transient-Party,0.001,0.146
+4,3852,8.2,186.0,2.0,2.0,90.0,0.0,0.0,Groups,Transient,0.964,0.978
+5,3091,6.6,20.0,2.0,2.0,114.0,0.0,0.0,Direct,Transient,0.004,0.173
+6,4078,8.7,136.0,2.0,2.0,95.5,0.0,0.0,Offline TA/TO,Transient-Party,0.05,0.263
+7,703,1.5,13.0,1.0,1.0,79.0,0.0,0.0,Corporate,Transient,0.299,0.38
+8,856,1.8,21.0,3.0,2.0,104.0,1.0,0.0,Online TA,Contract,0.0,0.257
+9,550,1.2,24.0,2.0,2.0,81.0,0.0,0.0,Corporate,Transient-Party,0.031,0.28
+10,204,0.4,89.0,3.0,2.0,103.5,0.0,0.0,Direct,Transient-Party,0.0,0.181
+11,401,0.9,318.0,2.0,2.0,62.0,0.0,0.0,Groups,Contract,0.798,1.0
+12,153,0.3,300.0,2.0,2.0,62.8,0.0,1.0,Groups,Transient-Party,0.0,0.993
+13,474,1.0,5.0,1.0,1.0,67.0,1.0,1.0,Corporate,Transient,0.0,0.065

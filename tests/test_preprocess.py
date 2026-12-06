@@ -79,8 +79,9 @@ def test_column_counts(task, train_val):
     fl = get_feature_lists(task)
     assert prep.transform(X_tr).shape[1] == len(names)
     if task == "clustering":
-        assert all(n.startswith("pca") for n in names)
-        assert len(names) >= 2
+        # no PCA by default, so the names are the block names, numeric block first
+        assert sum(n.startswith("num__") for n in names) == len(fl["numeric"])
+        assert sum(n.startswith("cat__") for n in names) >= len(fl["categorical"])
     else:
         assert sum(n.startswith("num__") for n in names) == len(fl["numeric"])  # 1 col each
         assert sum(n.startswith("cat__") for n in names) >= len(fl["categorical"])
@@ -148,7 +149,7 @@ def real_train_val():
 
 @pytest.mark.parametrize("task,low,high",
                          [("regression", 95, 120), ("classification", 95, 120),
-                          ("clustering", 4, 12)])
+                          ("clustering", 12, 20)])
 def test_real_data_shapes(task, low, high, real_train_val):
     """The exact column count depends on which categories pass the 0.5% rare
     threshold in train (e.g. one agent can drop to 'infrequent' when the split

@@ -55,7 +55,7 @@ def main() -> None:
     cfg, train, val, numeric, categorical = load_cluster_data()
     st = settings(cfg)
     seed = st["seed"]
-    pre, Z_tr, _ = fit_preprocessor(train, val, numeric, categorical)
+    pre, Z_tr, _ = fit_preprocessor(train, val, numeric, categorical, st)
     print(f"2) {Z_tr.shape[0]:,} train rows x {Z_tr.shape[1]} dimensions")
 
     print(f"3) k-distance curve (min_samples = 2 x dimensions = {DBSCAN_MIN_SAMPLES})")

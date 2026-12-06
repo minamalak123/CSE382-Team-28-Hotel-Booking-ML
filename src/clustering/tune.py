@@ -184,7 +184,7 @@ def main() -> None:
     if not space:
         raise SystemExit(f"config.yaml has no clustering.{name} search space")
 
-    pre, Z_tr, _ = fit_preprocessor(train, val, numeric, categorical)
+    pre, Z_tr, _ = fit_preprocessor(train, val, numeric, categorical, st)
     ev = eval_sample(train, seed, st["eval_sample_size"])
     Z_ev = pre.transform(ev[numeric + categorical])
     # Algorithms with no predict() are fitted on the whole training set; the evaluation

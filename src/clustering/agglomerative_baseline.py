@@ -67,7 +67,7 @@ def main() -> None:
     seed = st["seed"]
     k = BASELINE[NAME]["n_clusters"]
 
-    pre, Z_tr, _ = fit_preprocessor(train, val, numeric, categorical)
+    pre, Z_tr, _ = fit_preprocessor(train, val, numeric, categorical, st)
     ev = eval_sample(train, seed, st["eval_sample_size"])
     Z_ev = pre.transform(ev[numeric + categorical])
     print(f"2) preprocessor fitted on {Z_tr.shape[0]:,} train rows; hierarchy fitted on the "

@@ -71,7 +71,7 @@ def main(k_final: int | None = None):
     seed = st["seed"]
     print(f"2) features: {numeric} + {categorical}")
 
-    pre, Z_tr, Z_va = fit_preprocessor(train, val, numeric, categorical)   # fitted ONCE
+    pre, Z_tr, Z_va = fit_preprocessor(train, val, numeric, categorical, st)   # fitted ONCE
 
     print("3) search k (unsupervised metrics only)")
     res = search_k(Z_tr, Z_va, seed, st["silhouette_sample_size"])

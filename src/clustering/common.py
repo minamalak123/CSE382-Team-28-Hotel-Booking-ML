@@ -12,7 +12,9 @@ from sklearn.pipeline import Pipeline
 from src.data.eda import CONFIG_PATH, load_config, load_h2
 from src.data.split import clean_rows, load_split
 from src.features.feature_lists import add_engineered_features, get_feature_lists
-from src.features.preprocess import CLUSTER_BINARY, CLUSTER_PCA_VAR, build_clustering_preprocessor
+from src.features.preprocess import (CLUSTER_CAT_WEIGHT, CLUSTER_DROP_FIRST,
+                                     CLUSTER_MIN_FREQ, CLUSTER_PCA_VAR,
+                                     build_clustering_preprocessor)
 
 OUT_DIR = Path("outputs/clustering")
 ART_DIR = Path("artifacts")
@@ -35,6 +37,21 @@ def settings(cfg: dict) -> dict:
         "dbscan_max_noise_pct": float(c.get("dbscan_max_noise_pct", 30.0)),
         "dbscan_max_clusters": int(c.get("dbscan_max_clusters", 20)),
         "dbscan_max_largest_pct": float(c.get("dbscan_max_largest_pct", 80.0)),
+        # feature-space knobs; see src.features.preprocess for what each one does
+        **_space_settings(c),
+    }
+
+
+def _space_settings(c: dict) -> dict:
+    """Parse the feature-space options. 'categorical_weight' stays the string "auto"
+    or becomes a float; 'pca_var' stays None (YAML null) or becomes a float."""
+    w = c.get("categorical_weight", CLUSTER_CAT_WEIGHT)
+    pv = c.get("pca_var", CLUSTER_PCA_VAR)
+    return {
+        "categorical_weight": w if isinstance(w, str) else float(w),
+        "onehot_min_frequency": float(c.get("onehot_min_frequency", CLUSTER_MIN_FREQ)),
+        "onehot_drop_first": bool(c.get("onehot_drop_first", CLUSTER_DROP_FIRST)),
+        "pca_var": None if pv is None else float(pv),
     }
 
 
@@ -70,21 +87,42 @@ def build_preprocessor(
     numeric,
     categorical,
     pca_var: float | None = CLUSTER_PCA_VAR,
+    cat_weight: float | str = CLUSTER_CAT_WEIGHT,
+    drop_first: bool = CLUSTER_DROP_FIRST,
+    min_frequency: float = CLUSTER_MIN_FREQ,
     random_state: int = 42,
 ) -> Pipeline:
     """Unified clustering preprocessor (see src.features.preprocess.build_clustering_preprocessor).
     Always fit on TRAIN rows only."""
     return build_clustering_preprocessor(
-        list(numeric), list(categorical), pca_var=pca_var, random_state=random_state
+        list(numeric), list(categorical), pca_var=pca_var, cat_weight=cat_weight,
+        drop_first=drop_first, min_frequency=min_frequency, random_state=random_state,
     )
 
 
-def fit_preprocessor(train, val, numeric, categorical):
+def space_kwargs(st: dict | None) -> dict:
+    """Feature-space options from a settings() dict, ready for build_preprocessor.
+    None keeps the module defaults, so older call sites keep working unchanged."""
+    if st is None:
+        return {}
+    return {"pca_var": st["pca_var"], "cat_weight": st["categorical_weight"],
+            "drop_first": st["onehot_drop_first"],
+            "min_frequency": st["onehot_min_frequency"], "random_state": st["seed"]}
+
+
+def fit_preprocessor(train, val, numeric, categorical, st: dict | None = None):
     """Fit the preprocessor ONCE on train and transform train and val with it.
     Returns (fitted_preprocessor, Z_train, Z_val). Reuse the fitted object inside the
-    saved model pipeline instead of fitting a second copy."""
-    cols = numeric + categorical
-    pre = build_preprocessor(numeric, categorical).fit(train[cols])
+    saved model pipeline instead of fitting a second copy.
+    Pass st=settings(cfg) to honour config.yaml; omit it for the module defaults."""
+    cols = list(numeric) + list(categorical)
+    pre = build_preprocessor(numeric, categorical, **space_kwargs(st)).fit(train[cols])
+    w = pre.named_steps["weight"]
+    sh = w.block_shares()
+    print(f"  space: {len(cols)} raw cols -> {pre.transform(train.head(2)[cols]).shape[1]} dims"
+          f" | one-hot weight x{sh['weight']:.3f}"
+          f" | distance share numeric {sh['numeric_pct']:.1f}% / categorical"
+          f" {sh['categorical_pct']:.1f}%")
     return pre, pre.transform(train[cols]), pre.transform(val[cols])
 
 

@@ -45,12 +45,15 @@ def test_engineered_features():
         "StaysInWeekendNights": [1], "StaysInWeekNights": [2], "Adults": [2],
         "Children": [float("nan")], "Babies": [1], "ArrivalDateYear": [2016],
         "ArrivalDateMonth": ["July"], "ArrivalDateDayOfMonth": [1],
-        "Agent": [None], "Company": ["40"]})
+        "Agent": [None], "Company": ["40"],
+        "IsRepeatedGuest": [0], "PreviousBookingsNotCanceled": [2]})
     out = add_engineered_features(df)
     assert out.loc[0, "TotalNights"] == 3
     assert out.loc[0, "TotalGuests"] == 3
     assert out.loc[0, "ArrivalDayOfWeek"] == "Friday"   
     assert out.loc[0, "HasAgent"] == 0 and out.loc[0, "HasCompany"] == 1
+    # IsReturning is the OR of the two repeat-guest columns, so 0 | 2>0 -> 1
+    assert out.loc[0, "IsReturning"] == 1
 
 
 def test_main_runs_end_to_end(tmp_path):

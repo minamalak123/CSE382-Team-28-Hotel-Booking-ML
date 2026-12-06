@@ -1,2 +1,2 @@
 algorithm,config,params,silhouette,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,fit_seconds
-dbscan,tuned,"eps=1.2, min_samples=10",0.2476,1.1765,535.0457,0.04,40.76,9,0.22,5.042
+dbscan,tuned,"eps=2.0, min_samples=76",0.2848,1.0491,677.558,0.24,44.7,14,2.5,21.4735
