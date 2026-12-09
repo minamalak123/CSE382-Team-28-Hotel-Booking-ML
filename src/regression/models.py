@@ -1,0 +1,45 @@
+from sklearn.linear_model import Ridge
+from sklearn.tree import DecisionTreeRegressor
+from sklearn.ensemble import RandomForestRegressor
+
+from src.features.preprocess import make_model_pipeline
+
+
+def build_ridge(alpha: float = 1.0):
+    return make_model_pipeline("regression", Ridge(alpha=alpha))
+
+
+def build_decision_tree(
+    max_depth=None,
+    min_samples_split: int = 2,
+    min_samples_leaf: int = 1,
+    seed: int = 42
+):
+    tree = DecisionTreeRegressor(
+        max_depth=max_depth,
+        min_samples_split=min_samples_split,
+        min_samples_leaf=min_samples_leaf,
+        random_state=seed
+    )
+
+    return make_model_pipeline("regression", tree)
+
+
+def build_random_forest(
+    n_estimators: int = 100,
+    max_depth=None,
+    min_samples_leaf: int = 1,
+    max_features: float = 1.0,
+    seed: int = 42
+):
+    forest = RandomForestRegressor(
+        n_estimators=n_estimators,
+        max_depth=max_depth,
+        min_samples_leaf=min_samples_leaf,
+        max_features=max_features,
+        bootstrap=True,
+        random_state=seed,
+        n_jobs=-1
+    )
+
+    return make_model_pipeline("regression", forest)
