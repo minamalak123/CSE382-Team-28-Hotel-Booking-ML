@@ -1,7 +1,7 @@
 from sklearn.linear_model import Ridge
 from sklearn.tree import DecisionTreeRegressor
 from sklearn.ensemble import RandomForestRegressor
-
+from xgboost import XGBRegressor
 from src.features.preprocess import make_model_pipeline
 
 
@@ -43,3 +43,22 @@ def build_random_forest(
     )
 
     return make_model_pipeline("regression", forest)
+def build_xgboost(
+    n_estimators=None,
+    learning_rate=None,
+    max_depth=None,
+    subsample=None,
+    colsample_bytree=None,
+    seed: int = 42
+):
+    booster = XGBRegressor(
+        n_estimators=n_estimators,
+        learning_rate=learning_rate,
+        max_depth=max_depth,
+        subsample=subsample,
+        colsample_bytree=colsample_bytree,
+        random_state=seed,
+        n_jobs=-1
+    )
+
+    return make_model_pipeline("regression", booster)
