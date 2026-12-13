@@ -126,8 +126,10 @@ def plot_f1(table: pd.DataFrame, path: Path) -> Path:
                error_kw={"ecolor": TEXT_2, "capsize": 3, "elinewidth": 1}, zorder=2)
         ax.scatter(pos[ok], part["val_f1"][ok], marker="D", s=30, color=TEXT, zorder=3,
                    label="validation F1" if i == 0 else None)
-        for px, mean, sd in zip(pos[ok], part["cv_f1_mean"][ok], part["cv_f1_sd"][ok]):
-            ax.text(px, mean + sd + 0.015, f"{mean:.3f}", ha="center", va="bottom",
+        for px, mean, sd, val in zip(pos[ok], part["cv_f1_mean"][ok], part["cv_f1_sd"][ok],
+                                     part["val_f1"][ok]):
+            top = max(mean + sd, val)
+            ax.text(px, top + 0.02, f"{mean:.3f}", ha="center", va="bottom",
                     fontsize=8, color=TEXT)
     ax.axhline(TRIVIAL_F1, ls="--", lw=1, color=TEXT_2, zorder=1,
                label=f"always 'canceled' = {TRIVIAL_F1:.3f}")
