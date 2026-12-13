@@ -62,3 +62,29 @@ def build_xgboost(
     )
 
     return make_model_pipeline("regression", booster)
+
+
+
+def build_xgboost_v2(
+    n_estimators: int = 400,
+    learning_rate: float = 0.1,
+    max_depth: int = 8,
+    min_child_weight: float = 30,
+    reg_lambda: float = 10,
+    subsample: float = 0.8,
+    colsample_bytree: float = 0.8,
+    seed: int = 42
+):
+    booster = XGBRegressor(
+        n_estimators=n_estimators,
+        learning_rate=learning_rate,
+        max_depth=max_depth,
+        min_child_weight=min_child_weight,
+        reg_lambda=reg_lambda,
+        subsample=subsample,
+        colsample_bytree=colsample_bytree,
+        random_state=seed,
+        n_jobs=-1
+    )
+
+    return make_model_pipeline("regression", booster)
