@@ -1,0 +1,2 @@
+model,config,feature_set,cv_accuracy_mean,cv_accuracy_sd,cv_precision_mean,cv_precision_sd,cv_recall_mean,cv_recall_sd,cv_f1_mean,cv_f1_sd,cv_roc_auc_mean,cv_roc_auc_sd,cv_pr_auc_mean,cv_pr_auc_sd,val_accuracy,val_precision,val_recall,val_f1,val_roc_auc,val_pr_auc,fit_seconds
+knn,baseline,default,0.768,0.006,0.7438,0.007,0.6785,0.0163,0.7096,0.0099,0.8246,0.0124,0.7731,0.0162,0.7863,0.7583,0.7174,0.7372,0.8426,0.7899,0.3387
