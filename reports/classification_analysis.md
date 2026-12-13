@@ -102,3 +102,99 @@ cannot exist.
 ```
 python -c "from pathlib import Path; from src.data.eda import CONFIG_PATH, load_config, load_h2; from src.data.split import clean_rows, load_split; c = load_config(CONFIG_PATH); d = clean_rows(load_h2(Path(c['paths']['raw_data'])), c['data']['max_valid_adr']); tr, va, _ = load_split(d); print(tr['IsCanceled'].value_counts().to_dict(), va['IsCanceled'].value_counts().to_dict())"
 ```
+
+---
+
+## 2. Leakage Audit: Classification (spec §16)
+
+### 2.1 Prediction point
+
+The prediction is made at **booking confirmation**, the moment the hotel confirms the reservation to the
+customer (`reports/PredictionPoint.md`, `src/features/feature_lists.py`). A column may be a feature only
+if its value is final at that moment. Anything written at check-in, during the stay or at cancellation
+would not exist when a deployed model makes its prediction, so it is excluded.
+
+### 2.2 Leakage risks for IsCanceled
+
+All evidence below is measured on the **train split only** (47,496 rows, base cancel rate 41.78%) and comes
+from `outputs/features/leakage_evidence.csv`, which matches a fresh run on the current saved split.
+
+| Risk | Column(s) | Evidence on train | Decision |
+|---|---|---|---|
+| Direct copy of the label | `ReservationStatus` | "Canceled" (19,329) and "No-Show" (517) are always IsCanceled = 1; "Check-Out" (27,650) is always 0. 0 rows mix labels | Never used |
+| Written after the outcome | `ReservationStatusDate` | Date the final status was set, so it exists only after cancellation or check-out | Never used |
+| Recorded at arrival | `RequiredCarParkingSpaces` | 1,144 bookings with parking > 0: **0.00%** canceled, vs 42.82% otherwise | Never used |
+| Set at check-in | `AssignedRoomType` | When it differs from the reserved room (4,224): 5.35% canceled, vs 45.34% | Never used |
+| Counts future events | `BookingChanges` | Changes > 0 (6,090): 16.37% canceled, vs 45.52% | Never used |
+| May be updated after booking | `TotalOfSpecialRequests` | Requests > 0 (19,098): 21.30% canceled, vs 55.56% | Kept ("uncertain"); removed in the strict ablation |
+| Often confirmed only at check-in | `Country` | PRT (18,301): 65.68% canceled, vs 26.81% | Kept ("uncertain"); removed in the strict ablation |
+| Dataset anomaly, not a timing leak | `DepositType` | "Non Refund" (7,922): **99.81%** canceled, vs 30.17% | Kept (agreed at booking); "without DepositType" ablation |
+| Strong but legitimate | `DaysInWaitingList` | Waiting > 0 (2,178): 70.48% canceled, vs 40.41% | Kept: the waiting happens before confirmation |
+| Indirect: duplicate bookings | all model inputs | 25,902 exact duplicate raw rows; 33,462 of 79,162 cleaned rows (42.3%) share identical model inputs with another row ("twins") | Split by twin group: **0** groups are shared by train/val, train/test or val/test |
+| Redundant / mostly empty | `ArrivalDateWeekNumber`, `Company` | Week number repeats month + day; `Company` is about 95% missing | Dropped; `HasCompany` flag kept |
+
+**Why the "perfect" columns are leaks, not good predictors.** A canceled booking never arrives, so it can
+never get a parking space, an assigned room at check-in, or a check-out status. These columns are almost
+perfect predictors only because they are written *after* the outcome.
+
+**DepositType.** A non-refundable deposit should *discourage* cancellation, yet 99.8% of these bookings are
+canceled. The deposit type is agreed when booking, so it is not a timing leak, but the pattern is a known
+quirk of this dataset. Its effect is measured separately in the "without DepositType" ablation.
+
+**Residual risk: ADR.** The agreed price is known at confirmation, so ADR is used as a classification
+feature. However, the dataset article defines ADR as the sum of lodging transactions divided by the number
+of staying nights, so the stored value can reflect later changes to the stay. It is kept and listed here as
+a residual risk. The 629 train bookings with ADR = 0 (complimentary or house use) cancel only 10.0% of the
+time, a property that is known at booking.
+
+### 2.3 Why each used feature is known at confirmation
+
+The classification model uses 27 columns (17 numeric + 10 categorical, `select_features(df, "classification")`):
+
+| Group | Features | Known at confirmation because |
+|---|---|---|
+| Timing | `LeadTime` | Days between booking entry and planned arrival, fixed when the booking is entered |
+| Planned arrival | `ArrivalDateMonth`, `ArrivalDateDayOfMonth`, `ArrivalDayOfWeek`* | The requested arrival date |
+| Planned stay | `StaysInWeekendNights`, `StaysInWeekNights`, `TotalNights`* | The nights requested in the booking |
+| Party | `Adults`, `Children`, `Babies`, `TotalGuests`* | Party size given when booking |
+| Product | `Meal`, `ReservedRoomType` | Chosen when booking (`AssignedRoomType` is not used) |
+| Sales context | `MarketSegment`, `DistributionChannel`, `CustomerType`, `Agent`, `HasAgent`*, `HasCompany`* | How and by whom the booking was made |
+| Guest history | `IsRepeatedGuest`, `PreviousCancellations`, `PreviousBookingsNotCanceled` | Counts of bookings *before* this one |
+| Terms | `DepositType`, `ADR` | Deposit policy and price agreed at booking (see 2.2 for both caveats) |
+| Waiting list | `DaysInWaitingList` | Days spent waiting *before* confirmation |
+| Uncertain | `TotalOfSpecialRequests`, `Country` | Usually given at booking but can be updated later; removed in the strict ablation |
+
+\* Engineered row by row from booking-time columns. No statistics are learned, so creating them before
+the split cannot leak information. `ArrivalDateYear` is not used for classification: it has no cancel
+signal, and 2015 and 2017 are partial years.
+
+### 2.4 How the stages are kept separate
+
+| Stage | What is learned | Fitted on | How it is enforced |
+|---|---|---|---|
+| Cleaning (`clean_rows`) | Nothing: fixed row rules (zero guests, ADR < 0 or > 1000) | Each row on its own | Row-wise, so safe before the split |
+| Feature engineering | Nothing: row-wise formulas | Each row on its own | `add_engineered_features` |
+| Split | Twin groups and class balance | All rows, once, seed 42 | Saved to `artifacts/split_indices.csv`; `check_no_overlap` stops with an error if a twin group crosses splits |
+| Preprocessing | Medians, means/SDs, one-hot categories (< 0.5% → "infrequent") | Train, and inside CV only each fold's fitting rows | Step `"prep"` of every model `Pipeline` (`make_model_pipeline`); val and test are only transformed |
+| PCA / LDA | Components / discriminant (LDA uses labels) | Same as preprocessing | A pipeline step after `"prep"` (`make_reduced_pipeline`); the PCA variance table is fitted on train only |
+| Tuning | Hyperparameters | Train only, 5 grouped stratified folds (`cv_folds`) | `RandomizedSearchCV(cv=cv_folds(train))`; validation is never passed to the search |
+| Model selection | Which tuned model is deployed | Validation F1 | `selection_frozen.json` is written before any test use; threshold 0.5 unless chosen from train-CV out-of-fold predictions |
+| Final evaluation | Nothing | Test, **once** | `final.py` runs only after `selection_frozen.json` exists; the selection never changes afterwards |
+
+**Automated guards (re-run with `python -m pytest -q`):**
+
+- `tests/test_feature_lists.py`: no leak or dropped column in any task's features, in default or strict mode;
+  every one of the 31 source columns is audited.
+- `tests/test_split.py`: no twin group crosses splits (fake and real data), and the overlap check catches an
+  injected leak.
+- `tests/test_dim_reduction.py`: LDA and PCA are fitted on train only and sit after preprocessing.
+- `tests/test_classification.py`: the Milestone 1 baseline runs with a test split that raises an error if
+  touched.
+- `tests/test_classification_models_omar.py`: no leak column or the target reaches the Random Forest or KNN,
+  and strict mode removes both uncertain columns.
+
+**Reproduce the evidence (read-only, writes nothing):**
+
+```
+python -c "from pathlib import Path; from src.data.eda import CONFIG_PATH, load_config, load_h2; from src.data.split import clean_rows, load_split; from src.features.feature_lists import leakage_evidence; c = load_config(CONFIG_PATH); d = clean_rows(load_h2(Path(c['paths']['raw_data'])), c['data']['max_valid_adr']); tr, _, _ = load_split(d); print(leakage_evidence(tr).to_string(index=False))"
+```
