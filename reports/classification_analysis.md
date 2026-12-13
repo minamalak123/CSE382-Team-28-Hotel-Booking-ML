@@ -198,3 +198,98 @@ signal, and 2015 and 2017 are partial years.
 ```
 python -c "from pathlib import Path; from src.data.eda import CONFIG_PATH, load_config, load_h2; from src.data.split import clean_rows, load_split; from src.features.feature_lists import leakage_evidence; c = load_config(CONFIG_PATH); d = clean_rows(load_h2(Path(c['paths']['raw_data'])), c['data']['max_valid_adr']); tr, _, _ = load_split(d); print(leakage_evidence(tr).to_string(index=False))"
 ```
+
+---
+
+## 3. PCA and LDA (spec §9)
+
+Source files: `outputs/dimred/pca_variance_classification.csv` (+ `.png`) and
+`outputs/dimred/dimred_comparison_classification.csv`, produced by
+`python -m src.evaluation.dimred_experiment --task classification` (`src/features/dim_reduction.py`).
+Every reducer is fitted on **train only**, inside the model pipeline, after preprocessing.
+
+### 3.1 PCA: explained variance and the number of components
+
+PCA is applied to the prepared numeric representation: the 27 classification columns after median
+imputation, standardisation and one-hot encoding, which gives **107 model columns**. Each principal
+component j explains the share λⱼ ⁄ Σᵢ λᵢ of the total variance, where λ are the eigenvalues of the
+train covariance matrix.
+
+| Components kept | Cumulative variance (train) |
+|---:|---:|
+| 1 | 14.9% |
+| 10 | 66.4% |
+| 20 | 86.3% |
+| 26 | 90.2% |
+| **38** | **95.2%** |
+| 107 (all) | 100% |
+
+**Kept: 38 components (95% of train variance), 107 → 38 columns, a 64% reduction.**
+
+Why 38:
+
+- The variance is spread out. The first component explains only 14.9%, and there is no sharp elbow,
+  because most columns are one-hot indicators that each carry a small, separate share of variance.
+  An elbow rule would therefore cut too early and throw away real structure.
+- The 95% rule keeps almost all of the information while removing about two thirds of the dimensions.
+  Going from 90% (26 components) to 95% costs only 12 more components.
+- The share is fixed **before** looking at any model score, so the choice is not tuned on validation.
+
+### 3.2 Original vs PCA vs LDA (validation)
+
+Both models use Milestone 1 settings: Logistic Regression with `max_iter=1000` and KNN with k = 15.
+(The KNN baseline in `models/knn.py` uses k = 5, so these KNN numbers are not that baseline.)
+
+| Model | Features | Inputs | Accuracy | Precision | Recall | F1 | ROC-AUC | PR-AUC |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Logistic Regression | original | 107 | 0.8021 | 0.8159 | 0.6799 | 0.7417 | 0.8842 | 0.8659 |
+| Logistic Regression | PCA | 38 | 0.8014 | 0.8188 | 0.6737 | 0.7392 | 0.8775 | 0.8606 |
+| Logistic Regression | LDA | 1 | 0.7998 | 0.8018 | 0.6920 | 0.7428 | 0.8837 | 0.8629 |
+| KNN (k = 15) | original | 107 | 0.7997 | 0.8005 | 0.6936 | 0.7432 | 0.8669 | 0.8424 |
+| KNN (k = 15) | PCA | 38 | 0.7971 | 0.7984 | 0.6883 | 0.7393 | 0.8610 | 0.8357 |
+| KNN (k = 15) | LDA | 1 | 0.7810 | 0.7748 | 0.6708 | 0.7191 | 0.8630 | 0.8308 |
+| LDA as a classifier | original | 107 | 0.7992 | 0.8417 | 0.6397 | 0.7269 | 0.8837 | 0.8629 |
+
+Change in validation F1 compared with the original features:
+
+| Model | PCA | LDA |
+|---|---:|---:|
+| Logistic Regression | 0.7392 − 0.7417 = **−0.0025** | 0.7428 − 0.7417 = **+0.0011** |
+| KNN (k = 15) | 0.7393 − 0.7432 = **−0.0039** | 0.7191 − 0.7432 = **−0.0241** |
+
+Reproducibility: re-running the experiment with the pinned versions (scikit-learn 1.9.1) reproduces the
+Logistic Regression rows exactly. The KNN rows differ by at most 0.0004 in any metric, which comes from
+library-level numeric differences in the nearest-neighbour search.
+
+### 3.3 Interpretation
+
+**PCA loses a little for both models.** PCA is *unsupervised*: it keeps the directions with the most
+variance, not the directions that best separate canceled from kept bookings. The 4.8% of variance it
+discards still holds some cancellation signal, so F1 drops by 0.0025 (Logistic Regression) and 0.0039
+(KNN), and ROC-AUC drops by 0.0067 and 0.0059. The gain is a 64% smaller input. For KNN, prediction cost
+O(q · n · p) falls in proportion to p (107 → 38), but at 47k rows the time saved is small.
+
+**LDA keeps Logistic Regression's performance with a single number.** With 2 classes, LDA can produce at
+most k − 1 = 1 discriminant direction. That one supervised direction holds almost all of the *linear*
+separability: Logistic Regression on 1 LDA input matches the 107 original columns (F1 +0.0011,
+ROC-AUC −0.0005). This is expected, because both are linear classifiers: the LDA direction is close to
+the weight vector Logistic Regression would learn anyway.
+
+**LDA hurts KNN the most (F1 −0.0241).** On one axis, "nearest neighbours" are just the bookings with the
+closest LDA score, so KNN loses what makes it useful: noticing that a booking resembles others on a
+*combination* of features in a non-linear way. It becomes a smoothed threshold on a linear score,
+slightly worse than the linear model itself.
+
+**LDA as a classifier** (F1 0.7269) reaches the same ranking quality as Logistic Regression
+(ROC-AUC 0.8837) but chooses a more conservative cut-off: higher precision (0.8417), lower recall
+(0.6397).
+
+### 3.4 Decision and leakage safety
+
+- **The final models use the original 107 columns, with no PCA or LDA.** No reducer improves F1 by more
+  than 0.0011, and the tree models (Random Forest, XGBoost) need neither scaling nor projection: they
+  choose informative columns themselves and lose interpretability on projected axes.
+- **Leakage:** PCA and LDA are pipeline steps after `"prep"` (`make_reduced_pipeline`), so in every fit
+  the scaler, encoder and reducer learn from the training rows only. LDA uses the labels, so fitting it
+  outside the pipeline on more than the training rows would leak the target. `tests/test_dim_reduction.py`
+  checks that both are fitted on train only.
