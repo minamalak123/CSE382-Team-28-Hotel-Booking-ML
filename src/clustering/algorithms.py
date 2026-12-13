@@ -1,11 +1,23 @@
 from sklearn.cluster import DBSCAN, AgglomerativeClustering, KMeans
 from sklearn.mixture import GaussianMixture
 
-BASELINE_K = 5           
-REG_COVAR = 1e-6         
+BASELINE_K = 5
+REG_COVAR = 1e-6
 
-DBSCAN_MIN_SAMPLES = 38
-DBSCAN_KNEE_EPS = 1.65   
+MIN_SAMPLES_PER_DIM = 2
+CLUSTER_SPACE_DIMS = 14      # dimensions of the current clustering space
+
+
+def min_samples_for(n_dims: int) -> int:
+    if n_dims < 1:
+        raise ValueError(f"n_dims must be >= 1, got {n_dims}")
+    return max(MIN_SAMPLES_PER_DIM * int(n_dims), 4)
+
+
+DBSCAN_MIN_SAMPLES = min_samples_for(CLUSTER_SPACE_DIMS)   # = 28, fallback only
+DBSCAN_KNEE_EPS = 1.10                                     # fallback only, see above
+
+
 
 BASELINE = {
     "kmeans": {"n_clusters": BASELINE_K, "n_init": 10},

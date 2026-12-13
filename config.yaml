@@ -37,7 +37,7 @@ clustering:
   kmeans:        {n_clusters: [3, 4, 5, 6, 7, 8, 9, 10], init: [k-means++, random]}
   gmm:           {n_components: [2, 3, 4, 5, 6, 7, 8, 9, 10], covariance_type: [full, tied, diag, spherical], init_params: [kmeans, random_from_data]}
   agglomerative: {linkage: [ward, complete, average], n_clusters: [2, 3, 4, 5, 6, 7, 8, 9, 10]}
-  dbscan:        {eps: [0.6, 0.8, 1.0, 1.2, 1.4, 1.5, 1.6, 1.8, 2.0], min_samples: [5, 10, 19, 38, 76]}
+  dbscan:        {eps: [1.1, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0], min_samples: [14, 28, 38, 76, 150]}  
   dbscan_max_noise_pct: 30.0
   dbscan_max_clusters: 20
   dbscan_max_largest_pct: 80.0

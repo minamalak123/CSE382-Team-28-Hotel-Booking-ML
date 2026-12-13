@@ -1,0 +1,13 @@
+algorithm,features,n_model_inputs,variance_kept_pct,params,n_clusters,noise_pct,smallest_cluster_pct,largest_cluster_pct,silhouette_own,davies_bouldin_own,calinski_harabasz_own,silhouette_full,davies_bouldin_full,calinski_harabasz_full,ari_vs_none,cancel_spread_pp_profile_only,fit_seconds
+kmeans,none,14,100.0,"n_clusters=5, n_init=10",5,0.0,2.54,46.96,0.3016,1.3247,1215.8615,0.3016,1.3247,1215.8615,1.0,71.4843,0.5494
+kmeans,pca90,8,90.61,"n_clusters=5, n_init=10",5,0.0,2.54,46.96,0.329,1.2325,1457.7731,0.3017,1.3883,1206.9961,0.913,35.0625,0.3724
+kmeans,pca95,9,95.28,"n_clusters=5, n_init=10",5,0.0,2.54,29.8,0.2235,1.4977,1248.9094,0.2116,1.55,1139.9039,0.6263,34.0452,0.4471
+gmm,none,14,100.0,"covariance_type=full, n_components=5",5,0.0,9.06,30.3,0.2085,1.842,886.5667,0.2085,1.842,886.5667,1.0,41.3206,0.4297
+gmm,pca90,8,90.61,"covariance_type=full, n_components=5",5,0.0,9.32,30.46,0.2122,1.5926,1073.453,0.185,1.7248,913.1052,0.6316,32.8888,0.2372
+gmm,pca95,9,95.28,"covariance_type=full, n_components=5",5,0.0,6.54,28.84,0.2028,1.9546,981.8562,0.1956,2.0091,912.2162,0.6028,34.0658,0.6423
+agglomerative,none,14,100.0,"linkage=ward, n_clusters=5, fitted on 5,000 sampled rows",5,0.0,2.54,47.5,0.3008,1.3239,1211.5849,0.3008,1.3239,1211.5849,1.0,70.7629,0.3233
+agglomerative,pca90,8,90.61,"linkage=ward, n_clusters=5, fitted on 5,000 sampled rows",5,0.0,2.54,47.54,0.3284,1.2321,1453.0736,0.3012,1.3874,1203.4598,0.911,34.188,0.2847
+agglomerative,pca95,9,95.28,"linkage=ward, n_clusters=5, fitted on 5,000 sampled rows",5,0.0,2.54,47.56,0.3059,1.2507,1324.0679,0.3008,1.3238,1211.2839,0.9955,70.8338,0.2656
+dbscan,none,14,100.0,"eps=1.102 (knee), min_samples=28",79,6.16,0.04,16.2,0.2673,1.0495,363.6875,0.2673,1.0495,363.6875,1.0,98.7973,8.5153
+dbscan,pca90,8,90.61,"eps=0.822 (knee), min_samples=16",49,3.9,0.02,22.56,0.2419,0.938,423.0261,0.2292,1.1139,332.1492,0.6767,100.0,2.2313
+dbscan,pca95,9,95.28,"eps=0.894 (knee), min_samples=18",92,5.54,0.02,16.18,0.265,0.9572,340.6966,0.2623,1.0056,321.8568,0.9811,100.0,2.5965

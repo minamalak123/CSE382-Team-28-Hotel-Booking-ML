@@ -7,7 +7,8 @@ import pandas as pd
 from sklearn.neighbors import NearestNeighbors
 from sklearn.pipeline import Pipeline
 
-from src.clustering.algorithms import DBSCAN_KNEE_EPS, DBSCAN_MIN_SAMPLES, describe, make_model
+from src.clustering.algorithms import (DBSCAN_KNEE_EPS, MIN_SAMPLES_PER_DIM, describe,
+                                       make_model, min_samples_for)
 from src.clustering.common import (ART_DIR, OUT_DIR, eval_sample, fit_preprocessor,
                                    load_cluster_data, plot_pca, profile, score, settings)
 
@@ -58,19 +59,25 @@ def main() -> None:
     pre, Z_tr, _ = fit_preprocessor(train, val, numeric, categorical, st)
     print(f"2) {Z_tr.shape[0]:,} train rows x {Z_tr.shape[1]} dimensions")
 
-    print(f"3) k-distance curve (min_samples = 2 x dimensions = {DBSCAN_MIN_SAMPLES})")
-    curve = k_distances(Z_tr, DBSCAN_MIN_SAMPLES)
+    # Both parameters are derived from THIS space, never read from a stored number:
+    # min_samples from its dimensionality, then eps from the knee at that min_samples.
+    min_samples = min_samples_for(Z_tr.shape[1])
+    print(f"3) k-distance curve (min_samples = {MIN_SAMPLES_PER_DIM} x "
+          f"{Z_tr.shape[1]} dimensions = {min_samples})")
+    curve = k_distances(Z_tr, min_samples)
     i, eps = knee(curve)
     print(f"   knee at row {i:,} of {len(curve):,} ({i / len(curve) * 100:.1f}th percentile)"
           f" -> eps = {eps:.4f}")
     if abs(eps - DBSCAN_KNEE_EPS) > 0.05:
-        print(f"   WARNING: recorded DBSCAN_KNEE_EPS = {DBSCAN_KNEE_EPS} has drifted; "
-              "update algorithms.py")
-    plot_k_distance(curve, i, eps, DBSCAN_MIN_SAMPLES, OUT_DIR / "07_dbscan_k_distance.png")
+        print(f"   NOTE: make_model's fallback DBSCAN_KNEE_EPS = {DBSCAN_KNEE_EPS} no longer "
+              f"matches this space (eps = {eps:.2f}); this run uses the derived value. "
+              "Refresh the fallback in algorithms.py when convenient.")
+    plot_k_distance(curve, i, eps, min_samples, OUT_DIR / "07_dbscan_k_distance.png")
 
-    print(f"4) fit baseline DBSCAN ({describe(NAME, eps=round(eps, 2))})")
+    params = {"eps": round(eps, 2), "min_samples": min_samples}
+    print(f"4) fit baseline DBSCAN ({describe(NAME, **params)})")
     t0 = time.time()
-    model = make_model(NAME, seed, eps=round(eps, 2)).fit(Z_tr)
+    model = make_model(NAME, seed, **params).fit(Z_tr)
     fit_seconds = time.time() - t0
     labels = model.labels_
     metrics = score(Z_tr, labels, seed, st["silhouette_sample_size"])
@@ -84,7 +91,8 @@ def main() -> None:
 
     print("5) figures and cluster profiles (cluster -1 = noise)")
     plot_pca(Z_tr, labels, seed, OUT_DIR / "08_dbscan_pca_clusters.png",
-             title=f"DBSCAN clusters (train, eps={eps:.2f}) in PCA 2-D space; -1 = noise")
+             title=f"DBSCAN clusters (train, eps={eps:.2f}, min_samples={min_samples}) "
+                   "in PCA 2-D space; -1 = noise")
     prof = profile(train, labels, numeric, categorical)
     prof.to_csv(OUT_DIR / "cluster_profiles_dbscan.csv")
     with pd.option_context("display.width", 250, "display.max_columns", 30):
@@ -93,7 +101,7 @@ def main() -> None:
     print(f"6) score on the shared evaluation sample ({st['eval_sample_size']:,} train rows)")
     ev = eval_sample(train, seed, st["eval_sample_size"])
     pos = train.index.get_indexer(ev.index)        # no predict(): reuse the fitted labels
-    row = {"algorithm": NAME, "config": "baseline", "params": describe(NAME, eps=round(eps, 2)),
+    row = {"algorithm": NAME, "config": "baseline", "params": describe(NAME, **params),
            **score(Z_tr[pos], labels[pos], seed, st["eval_sample_size"]),
            "fit_seconds": round(fit_seconds, 4)}
     pd.DataFrame([row]).round(4).to_csv(OUT_DIR / "dbscan_baseline_eval.csv", index=False)
