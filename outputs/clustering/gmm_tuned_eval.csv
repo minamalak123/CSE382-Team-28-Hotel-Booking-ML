@@ -1,2 +1,2 @@
-algorithm,config,params,silhouette,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,fit_seconds,bic_train,mean_max_proba_train
-gmm,tuned,"covariance_type=full, init_params=kmeans, n_components=7",0.0411,2.5684,374.6263,2.0,51.36,7,0.0,3.0229,-6236171.2986,1.0
+algorithm,config,params,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,stability_ari,fit_seconds,bic_train,mean_max_proba_train
+gmm,tuned,"covariance_type=diag, init_params=kmeans, n_components=10, n_init=10",0.2808,0.2808,1.5779,739.3802,2.0,27.18,10,0.0,0.9815,13.4293,-5312323.3462,1.0

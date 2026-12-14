@@ -6,11 +6,12 @@ import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.pipeline import Pipeline
 
+from src.clustering.algorithms import BASELINE_K
 from src.clustering.common import (ART_DIR, MIN_CLUSTER_PCT, OUT_DIR, SIL_SAMPLE, eval_sample,
                                    fit_preprocessor, load_cluster_data, plot_pca, profile,
                                    score, score_eval, settings)
 
-K_RANGE = range(2, 11)
+K_RANGE = range(2, 16)
 
 
 def search_k(Z_tr, Z_va, seed, sil_size: int = SIL_SAMPLE) -> pd.DataFrame:
@@ -71,12 +72,13 @@ def main(k_final: int | None = None):
     seed = st["seed"]
     print(f"2) features: {numeric} + {categorical}")
 
-    pre, Z_tr, Z_va = fit_preprocessor(train, val, numeric, categorical)   # fitted ONCE
+    pre, Z_tr, Z_va = fit_preprocessor(train, val, numeric, categorical, st)  
 
     print("3) search k (unsupervised metrics only)")
     res = search_k(Z_tr, Z_va, seed, st["silhouette_sample_size"])
     if k_final is None:
-        k_final = pick_k(res, st["min_cluster_pct"])
+      
+        k_final = BASELINE_K
     res.to_csv(OUT_DIR / "k_search.csv", index=False)
     plot_k_search(res, k_final)
 

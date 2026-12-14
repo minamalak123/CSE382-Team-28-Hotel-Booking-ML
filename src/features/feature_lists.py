@@ -78,6 +78,7 @@ ENGINEERED = {
     "ArrivalDayOfWeek": "Weekday name from arrival year/month/day",
     "HasAgent": "1 if Agent is not missing",
     "HasCompany": "1 if Company is not missing",
+    "IsReturning": "1 if IsRepeatedGuest > 0 or PreviousBookingsNotCanceled > 0",
 }
 
 _BASE_NUMERIC = [
@@ -101,9 +102,10 @@ _SPEC = {
         "categorical": _BASE_CATEGORICAL + ["Country"],
     },
     "clustering": {
-        "numeric": ["LeadTime", "TotalNights", "TotalGuests", "ADR", "IsRepeatedGuest",
-                    "PreviousBookingsNotCanceled", "TotalOfSpecialRequests"],
-        "categorical": ["MarketSegment", "CustomerType"],
+        "numeric": ["LeadTime", "TotalNights", "TotalGuests", "ADR",
+                    "TotalOfSpecialRequests"],
+        # IsReturning is a rare 0/1 flag: categorical block, not the power transform
+        "categorical": ["MarketSegment", "CustomerType", "IsReturning"],
     },
 }
 PROFILE_ONLY = {"clustering": ["IsCanceled"]} 
@@ -135,6 +137,8 @@ def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
     out["ArrivalDayOfWeek"] = dates.dt.day_name()
     out["HasAgent"] = out["Agent"].notna().astype(int)
     out["HasCompany"] = out["Company"].notna().astype(int)
+    out["IsReturning"] = ((out["IsRepeatedGuest"] > 0)
+                          | (out["PreviousBookingsNotCanceled"] > 0)).astype(int)
     return out
 
 

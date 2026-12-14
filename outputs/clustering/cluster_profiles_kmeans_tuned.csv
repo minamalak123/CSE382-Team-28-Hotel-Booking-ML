@@ -1,6 +1,12 @@
-cluster,size,size_pct,median_LeadTime,median_TotalNights,median_TotalGuests,median_ADR,median_IsRepeatedGuest,median_PreviousBookingsNotCanceled,median_TotalOfSpecialRequests,top_MarketSegment,top_CustomerType,non_refund_share_profile_only,cancel_rate_profile_only
-0,12066,25.7,75.0,3.0,2.0,105.0,0.0,0.0,1.0,Online TA,Transient,0.0,0.254
-1,7649,16.3,6.0,1.0,2.0,100.0,0.0,0.0,0.0,Online TA,Transient,0.031,0.23
-2,21317,45.5,131.0,3.0,2.0,90.0,0.0,0.0,0.0,Offline TA/TO,Transient,0.358,0.597
-3,4807,10.3,65.0,3.0,3.0,168.0,0.0,0.0,1.0,Online TA,Transient,0.002,0.4
-4,1028,2.2,6.0,2.0,1.0,67.0,1.0,1.0,0.0,Corporate,Transient,0.046,0.297
+cluster,size,size_pct,median_LeadTime,median_TotalNights,median_TotalGuests,median_ADR,median_TotalOfSpecialRequests,top_MarketSegment,top_CustomerType,top_IsReturning,non_refund_share_profile_only,cancel_rate_profile_only
+0,3710,7.9,70.0,3.0,3.0,168.3,1.0,Online TA,Transient,0,0.0,0.41
+1,4122,8.8,116.0,2.0,2.0,65.45,0.0,Groups,Transient-Party,0,0.17,0.4
+2,4286,9.1,133.0,2.0,2.0,95.5,0.0,Offline TA/TO,Transient-Party,0,0.052,0.264
+3,3857,8.2,186.0,2.0,2.0,90.0,0.0,Groups,Transient,0,0.966,0.979
+4,1974,4.2,7.0,1.0,1.0,79.0,0.0,Corporate,Transient,0,0.111,0.245
+5,5953,12.7,105.0,3.0,2.0,89.75,0.0,Offline TA/TO,Transient,0,0.509,0.585
+6,4399,9.4,13.0,1.0,2.0,110.7,1.0,Online TA,Transient,0,0.001,0.254
+7,2126,4.5,69.0,3.0,2.0,103.0,1.0,Online TA,Transient-Party,0,0.0,0.191
+8,3201,6.8,17.0,2.0,2.0,112.5,0.0,Direct,Transient,0,0.004,0.174
+9,7899,16.9,80.0,4.0,2.0,106.88,1.0,Online TA,Transient,0,0.0,0.29
+10,5340,11.4,81.0,3.0,2.0,105.815,0.0,Online TA,Transient,0,0.001,0.63

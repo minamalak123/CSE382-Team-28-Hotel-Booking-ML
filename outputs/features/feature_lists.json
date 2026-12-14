@@ -5,7 +5,8 @@
     "TotalGuests": "Adults + Children + Babies",
     "ArrivalDayOfWeek": "Weekday name from arrival year/month/day",
     "HasAgent": "1 if Agent is not missing",
-    "HasCompany": "1 if Company is not missing"
+    "HasCompany": "1 if Company is not missing",
+    "IsReturning": "1 if IsRepeatedGuest > 0 or PreviousBookingsNotCanceled > 0"
   },
   "tasks": {
     "regression": {
@@ -154,14 +155,12 @@
           "TotalNights",
           "TotalGuests",
           "ADR",
-          "IsRepeatedGuest",
-          "PreviousBookingsNotCanceled",
           "TotalOfSpecialRequests"
         ],
         "categorical": [
           "MarketSegment",
           "CustomerType",
-          "DepositType"
+          "IsReturning"
         ]
       },
       "strict": {
@@ -170,14 +169,12 @@
           "LeadTime",
           "TotalNights",
           "TotalGuests",
-          "ADR",
-          "IsRepeatedGuest",
-          "PreviousBookingsNotCanceled"
+          "ADR"
         ],
         "categorical": [
           "MarketSegment",
           "CustomerType",
-          "DepositType"
+          "IsReturning"
         ]
       },
       "profile_only": [
