@@ -29,11 +29,16 @@ def ridge_run(data, tmp_path_factory):
 
 def test_default_budgets_and_search_keys():
     assert {n: s[2] for n, s in tune.SPECS.items()} == {
-        "ridge": 13, "decision_tree": 30, "random_forest": 15, "xgboost": 15}
+        "ridge": 13, "decision_tree": 30, "random_forest": 15, "xgboost": 15, "xgboost_v2": 60}
     for build, space, _ in tune.SPECS.values():
-        assert set(space) <= set(build(42).get_params())          # every key resolves
+        assert set(space) <= set(build(42).get_params())        
 
-
+def test_gap_limit_picks_best_rmse_among_passing_candidates():
+    r = {"mean_train_r2": [0.97, 0.84, 0.76], "mean_test_r2": [0.83, 0.80, 0.73],
+         "mean_test_rmse": [-16.0, -17.5, -20.0]}
+    assert tune.pick_within_gap(r) == 1                       
+    r["mean_train_r2"] = [0.97, 0.90, 0.85]
+    assert tune.pick_within_gap(r) == 1                        
 def test_cli_arguments():
     args = tune.parse_args(["--model", "ridge", "--n-iter", "5"])
     assert (args.model, args.n_iter) == ("ridge", 5)

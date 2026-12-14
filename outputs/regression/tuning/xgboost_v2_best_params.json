@@ -1,0 +1,122 @@
+{
+  "optimized_metric": "rmse",
+  "seed": 42,
+  "n_iter_requested": 60,
+  "n_candidates": 60,
+  "n_folds": 5,
+  "fold_fingerprint": "fbf6171a563ce053",
+  "search_space": {
+    "model__n_estimators": "integers 300 to 1200",
+    "model__learning_rate": "log-uniform 0.02 to 0.15",
+    "model__max_depth": "integers 3 to 6",
+    "model__min_child_weight": "log-uniform 20 to 300",
+    "model__gamma": "log-uniform 0.01 to 50",
+    "model__reg_lambda": "log-uniform 1 to 100",
+    "model__reg_alpha": "log-uniform 0.01 to 50",
+    "model__subsample": "uniform 0.5 to 0.8",
+    "model__colsample_bytree": "uniform 0.4 to 0.8",
+    "model__max_bin": "integers 32 to 256",
+    "prep__cat__onehot__min_frequency": [
+      0.005,
+      0.01,
+      0.02,
+      0.05
+    ]
+  },
+  "baseline_settings": {
+    "objective": "reg:squarederror",
+    "base_score": null,
+    "booster": null,
+    "callbacks": null,
+    "colsample_bylevel": null,
+    "colsample_bynode": null,
+    "colsample_bytree": 0.8,
+    "device": null,
+    "early_stopping_rounds": null,
+    "enable_categorical": true,
+    "eval_metric": null,
+    "feature_types": null,
+    "feature_weights": null,
+    "gamma": null,
+    "grow_policy": null,
+    "importance_type": null,
+    "interaction_constraints": null,
+    "learning_rate": 0.1,
+    "max_bin": null,
+    "max_cat_threshold": null,
+    "max_cat_to_onehot": null,
+    "max_delta_step": null,
+    "max_depth": 8,
+    "max_leaves": null,
+    "min_child_weight": 30,
+    "missing": NaN,
+    "monotone_constraints": null,
+    "multi_strategy": null,
+    "n_estimators": 400,
+    "n_jobs": -1,
+    "num_parallel_tree": null,
+    "random_state": 42,
+    "reg_alpha": null,
+    "reg_lambda": 10,
+    "sampling_method": null,
+    "scale_pos_weight": null,
+    "subsample": 0.8,
+    "tree_method": null,
+    "validate_parameters": null,
+    "verbosity": null
+  },
+  "best_params": {
+    "model__colsample_bytree": 0.7291161407506773,
+    "model__gamma": 5.660002146764096,
+    "model__learning_rate": 0.07888260008742692,
+    "model__max_bin": 123,
+    "model__max_depth": 4,
+    "model__min_child_weight": 59.119212671204195,
+    "model__n_estimators": 807,
+    "model__reg_alpha": 0.11398309284052173,
+    "model__reg_lambda": 54.60070576211339,
+    "model__subsample": 0.5670787515558358,
+    "prep__cat__onehot__min_frequency": 0.01
+  },
+  "best_cv": {
+    "rmse": {
+      "folds": [
+        17.633768827305754,
+        18.347261202526106,
+        17.62228445523609,
+        16.76445080305571,
+        17.083566275594727
+      ],
+      "mean": 17.490266312743678,
+      "sd": 0.605118805910572,
+      "se": 0.2706173568959081
+    },
+    "mae": {
+      "folds": [
+        11.429901381809218,
+        11.406129167696365,
+        11.635888485668051,
+        10.803923131549984,
+        11.015767921877298
+      ],
+      "mean": 11.258322017720184,
+      "sd": 0.3388044076774918,
+      "se": 0.15151793732868465
+    },
+    "r2": {
+      "folds": [
+        0.7986916435345472,
+        0.7821981640959389,
+        0.8050097488272607,
+        0.8105150431287539,
+        0.8063067173991734
+      ],
+      "mean": 0.8005442633971349,
+      "sd": 0.011097009108689354,
+      "se": 0.0049627333427927495
+    }
+  },
+  "gap_r2_pts": 4.684679483084253,
+  "mean_cv_fit_seconds": 1.2117086410522462,
+  "refit_seconds": 1.4669008255004883
+}

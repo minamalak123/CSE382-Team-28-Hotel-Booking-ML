@@ -13,7 +13,7 @@ from src.features.feature_lists import select_features
 from src.regression.data import load_regression_frames
 from src.regression.evaluate import fold_summary
 from src.regression.models import (build_decision_tree, build_random_forest,
-                                   build_ridge, build_xgboost)
+                                   build_ridge, build_xgboost, build_xgboost_v2)
 
 OUT_DIR = Path("outputs/regression/tuning")
 ARTIFACT_DIR = Path("artifacts/regression")
@@ -39,7 +39,31 @@ SPECS = {
                  "model__max_depth": randint(3, 11),
                  "model__subsample": uniform(0.6, 0.4),
                  "model__colsample_bytree": uniform(0.5, 0.5)}, 15),
+    "xgboost_v2": (lambda seed: build_xgboost_v2(seed=seed),
+                   {"model__n_estimators": randint(300, 1201),
+                    "model__learning_rate": loguniform(0.02, 0.15),
+                    "model__max_depth": randint(3, 7),
+                    "model__min_child_weight": loguniform(20, 300),
+                    "model__gamma": loguniform(0.01, 50),
+                    "model__reg_lambda": loguniform(1, 100),
+                    "model__reg_alpha": loguniform(0.01, 50),
+                    "model__subsample": uniform(0.5, 0.3),
+                    "model__colsample_bytree": uniform(0.4, 0.4),
+                    "model__max_bin": randint(32, 257),
+                    "prep__cat__onehot__min_frequency": [0.005, 0.01, 0.02, 0.05]}, 60),
 }
+
+MAX_GAP = 0.05                      
+
+
+def pick_within_gap(cv_results) -> int:
+    """Best CV RMSE among candidates with gap <= MAX_GAP; if none passes, the smallest gap."""
+    gap = np.asarray(cv_results["mean_train_r2"]) - np.asarray(cv_results["mean_test_r2"])
+    ok = np.flatnonzero(gap <= MAX_GAP)
+    if ok.size == 0:
+        return int(np.argmin(gap))
+    neg_rmse = np.asarray(cv_results["mean_test_rmse"])              # higher is better
+    return int(ok[np.argmax(neg_rmse[ok])])
 
 
 def fold_fingerprint(row_ids, folds) -> str:
@@ -129,9 +153,10 @@ def tune_model(name, X, y, folds, seed, n_iter=None, out_dir=OUT_DIR, artifact_d
     _check_same_folds(saved, name, fingerprint)                     # before the long search
 
     pipe = build(seed)
-    search = RandomizedSearchCV(pipe, space, n_iter=n_iter, scoring=SCORING, refit="rmse",
+    refit = pick_within_gap if name == "xgboost_v2" else "rmse"
+    search = RandomizedSearchCV(pipe, space, n_iter=n_iter, scoring=SCORING, refit=refit,
                                 cv=folds, random_state=seed, n_jobs=1,
-                                error_score="raise", return_train_score=False).fit(X, y)
+                                error_score="raise", return_train_score=True).fit(X, y)
     results, best = _readable(search.cv_results_, len(folds)), search.best_index_
 
     best_cv = {}
@@ -144,6 +169,8 @@ def tune_model(name, X, y, folds, seed, n_iter=None, out_dir=OUT_DIR, artifact_d
                "search_space": {k: _describe(v) for k, v in space.items()},
                "baseline_settings": pipe["model"].get_params(),
                "best_params": search.best_params_, "best_cv": best_cv,
+              "gap_r2_pts": float(100 * (search.cv_results_["mean_train_r2"][best]
+                                 - search.cv_results_["mean_test_r2"][best])),    
                "mean_cv_fit_seconds": float(results.loc[best, "mean_fit_time"]),
                "refit_seconds": float(search.refit_time_)}
 

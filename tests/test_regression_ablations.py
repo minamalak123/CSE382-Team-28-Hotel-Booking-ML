@@ -36,11 +36,11 @@ class Spy:
         return np.full(len(X), 100.0)
 
 
-def test_there_are_14_configs():
+def test_there_are_18_configs():
     cfgs = ablations.CONFIGS
-    assert len(cfgs) == len(set(cfgs)) == 14
+    assert len(cfgs) == len(set(cfgs)) == 18
     assert sorted(c[1:] for c in cfgs if c[0] == "ridge") == [(False, True), (True, True)]
-    for m in ("decision_tree", "random_forest", "xgboost"):
+    for m in ("decision_tree", "random_forest", "xgboost", "xgboost_v2"):
         assert sorted(c[1:] for c in cfgs if c[0] == m) == [
             (False, False), (False, True), (True, False), (True, True)]
 
