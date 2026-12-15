@@ -1,0 +1,6 @@
+model,config,feature_set,test_accuracy,test_precision,test_recall,test_f1,test_roc_auc,test_pr_auc,threshold,selected
+logistic_regression,tuned,default,0.7979,0.7663,0.7429,0.7544,0.8855,0.8679,0.5,False
+decision_tree,tuned,default,0.8146,0.7686,0.7959,0.7821,0.9055,0.8861,0.5,False
+xgboost,tuned,default,0.837,0.7995,0.8141,0.8067,0.9242,0.9115,0.5,False
+random_forest,tuned,default,0.8377,0.8146,0.7919,0.8031,0.9267,0.9144,0.5,True
+knn,tuned,default,0.8038,0.8248,0.6737,0.7416,0.8776,0.8678,0.5,False
