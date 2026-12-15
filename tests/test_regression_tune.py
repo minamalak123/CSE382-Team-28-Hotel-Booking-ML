@@ -29,7 +29,7 @@ def ridge_run(data, tmp_path_factory):
 
 def test_default_budgets_and_search_keys():
     assert {n: s[2] for n, s in tune.SPECS.items()} == {
-        "ridge": 13, "decision_tree": 30, "random_forest": 15, "xgboost": 15, "xgboost_v2": 60}
+        "ridge": 13, "decision_tree": 30, "random_forest": 15, "xgboost": 15, "xgboost_v2": 60, "mlp": 20}
     for build, space, _ in tune.SPECS.values():
         assert set(space) <= set(build(42).get_params())        
 

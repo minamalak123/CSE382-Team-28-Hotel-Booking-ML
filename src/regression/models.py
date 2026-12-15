@@ -3,7 +3,7 @@ from sklearn.tree import DecisionTreeRegressor
 from sklearn.ensemble import RandomForestRegressor
 from xgboost import XGBRegressor
 from src.features.preprocess import make_model_pipeline
-
+from sklearn.neural_network import MLPRegressor
 
 def build_ridge(alpha: float = 1.0):
     return make_model_pipeline("regression", Ridge(alpha=alpha))
@@ -88,3 +88,26 @@ def build_xgboost_v2(
     )
 
     return make_model_pipeline("regression", booster)
+def build_mlp(
+    hidden_layer_sizes=(64, 32),
+    alpha: float = 1e-3,
+    learning_rate_init: float = 1e-3,
+    batch_size: int = 256,
+    max_iter: int = 200,
+    seed: int = 42
+):
+    mlp = MLPRegressor(
+        hidden_layer_sizes=hidden_layer_sizes,
+        activation="relu",
+        solver="adam",
+        alpha=alpha,                      
+        learning_rate_init=learning_rate_init,
+        batch_size=batch_size,
+        max_iter=max_iter,
+        early_stopping=True,              
+        validation_fraction=0.1,
+        n_iter_no_change=10,
+        random_state=seed
+    )
+
+    return make_model_pipeline("regression", mlp)

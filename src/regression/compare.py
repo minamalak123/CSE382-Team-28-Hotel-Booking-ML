@@ -18,7 +18,7 @@ from src.regression.data import load_regression_frames
 from src.regression.diagnostics import matched_mask
 from src.regression.evaluate import (fold_summary, regression_metrics, subgroup_metrics,
                                      time_fit_predict)
-from src.regression.tune import SCORING, SPECS, fold_fingerprint, load_summary
+from src.regression.tune import SCORING, SPECS, fold_fingerprint, load_summary, MAX_GAP
 
 OUT_DIR = Path("outputs/regression")
 DIAG_DIR = OUT_DIR / "diagnostics"
@@ -26,9 +26,8 @@ FREEZE_FILE = OUT_DIR / "selection_frozen.json"
 NEEDED_BEFORE_FREEZE = [OUT_DIR / "ablations" / f for f in (
     "indirect_leakage_ablation.csv", "adr_zero_ablation.csv",
     "ablation_year_paired.csv", "temporal_year_stress.csv")]
-RULE = ("one-standard-error rule on tuned CV RMSE: keep every model within one SE of the best, "
-        "then take the lowest mean CV fit time")
-
+RULE = ("among tuned models with train-CV R2 gap <= 5 points, one-standard-error rule on CV RMSE: "
+        "keep every model within one SE of the best, then take the lowest mean CV fit time")
 
 def _cv_stats(rmse, mae, r2, fit_seconds) -> dict:
     out = {"cv_fit_seconds": float(fit_seconds)}
@@ -44,7 +43,9 @@ def _cv_fresh(pipe, X, y, folds) -> dict:
 
 def _cv_tuned(saved) -> dict:
     f = {m: saved["best_cv"][m]["folds"] for m in ("rmse", "mae", "r2")}   # already positive
-    return _cv_stats(f["rmse"], f["mae"], f["r2"], saved["mean_cv_fit_seconds"])
+    out = _cv_stats(f["rmse"], f["mae"], f["r2"], saved["mean_cv_fit_seconds"])
+    out["cv_gap_pts"] = saved["gap_r2_pts"]
+    return out
 
 
 def _val_columns(pipe, X, y, X_val, y_val):
@@ -85,12 +86,11 @@ def matched_report(y_val, preds, matched) -> pd.DataFrame:
 
 
 def select_model(table):
-    """One-SE rule on tuned CV RMSE. Returns the chosen row and the models within one SE."""
-    tuned = table[table["kind"] == "tuned"]
+    """Gap filter, then one-SE rule on tuned CV RMSE. Returns the chosen row and the models within one SE."""
+    tuned = table[(table["kind"] == "tuned") & (table["cv_gap_pts"] <= 100 * MAX_GAP)]
     best = tuned.loc[tuned["cv_RMSE_mean"].idxmin()]
     pool = tuned[tuned["cv_RMSE_mean"] <= best["cv_RMSE_mean"] + best["cv_RMSE_se"]]
     return pool.loc[pool["cv_fit_seconds"].idxmin()], pool["model"].tolist()
-
 
 def freeze(table, summary, fingerprint, path=FREEZE_FILE, needed=NEEDED_BEFORE_FREEZE) -> dict:
     missing = [str(p) for p in needed if not Path(p).exists()]

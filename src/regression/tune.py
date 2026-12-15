@@ -12,7 +12,7 @@ from src.data.split import cv_folds
 from src.features.feature_lists import select_features
 from src.regression.data import load_regression_frames
 from src.regression.evaluate import fold_summary
-from src.regression.models import (build_decision_tree, build_random_forest,
+from src.regression.models import (build_decision_tree, build_mlp, build_random_forest,
                                    build_ridge, build_xgboost, build_xgboost_v2)
 
 OUT_DIR = Path("outputs/regression/tuning")
@@ -51,6 +51,11 @@ SPECS = {
                     "model__colsample_bytree": uniform(0.4, 0.4),
                     "model__max_bin": randint(32, 257),
                     "prep__cat__onehot__min_frequency": [0.005, 0.01, 0.02, 0.05]}, 60),
+    "mlp": (lambda seed: build_mlp(seed=seed),
+            {"model__hidden_layer_sizes": [(32,), (64,), (128,), (64, 32), (128, 64), (128, 64, 32)],
+             "model__alpha": loguniform(1e-5, 1e-1),
+             "model__learning_rate_init": loguniform(1e-4, 1e-2),
+             "model__batch_size": [128, 256, 512]}, 20), 
 }
 
 MAX_GAP = 0.05                      
