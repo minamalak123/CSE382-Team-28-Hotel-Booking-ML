@@ -422,7 +422,7 @@ threshold 0.5. It was frozen in `outputs/classification/final/selection_frozen.j
 So this eligibility decision was taken **after** the validation scores were known. It does not touch
 the test set, and it costs little in quality: the 0.0034 gap between XGBoost and Random Forest is smaller
 than either model's CV fold SD (0.0074 and 0.0059). XGBoost's results stay visible in every table, and the
-single final test run reports all five models, so the choice can be checked.
+single final test run reports all five models, so the choice can be checked (section 7).
 
 ---
 
@@ -629,3 +629,39 @@ and the chart.
 - **Errors concentrate in online, flexible bookings with no deposit.** That is where extra booking-time
   information (for example, payment method or how many times the booking page was viewed) would help
   most. These columns are not in the dataset.
+
+---
+
+## 7. Final test results (one run)
+
+After the selection was frozen, `src/classification/final.py` scored all five tuned models on the test
+split **once**. Each model was rebuilt from its `best_params` and fit on train, and the decision threshold
+was 0.5. `outputs/classification/final/test_runs_log.csv` records a single run (2026-12-15T19:21:04,
+not forced), and `final.py` refuses to run again once `test_results.csv` exists. Full results, ROC and PR
+curves, and confusion matrices: `outputs/classification/final/`.
+
+| Model | Role | CV F1 (mean ± SD) | Val F1 | **Test F1** | Test − val | Test accuracy | Test precision | Test recall | Test ROC-AUC | Test PR-AUC |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Random Forest | **selected** | 0.8119 ± 0.0059 | 0.8188 | **0.8031** | -0.0157 | 0.8377 | 0.8146 | 0.7919 | 0.9267 | 0.9144 |
+| Decision Tree | selection | 0.7911 ± 0.0061 | 0.7842 | **0.7821** | -0.0021 | 0.8146 | 0.7686 | 0.7959 | 0.9055 | 0.8861 |
+| Logistic Regression | selection | 0.7712 ± 0.0135 | 0.7550 | **0.7544** | -0.0006 | 0.7979 | 0.7663 | 0.7429 | 0.8855 | 0.8679 |
+| KNN | selection | 0.7444 ± 0.0164 | 0.7567 | **0.7416** | -0.0151 | 0.8038 | 0.8248 | 0.6737 | 0.8776 | 0.8678 |
+| XGBoost | bonus | 0.8130 ± 0.0074 | 0.8222 | **0.8067** | -0.0155 | 0.8370 | 0.7995 | 0.8141 | 0.9242 | 0.9115 |
+
+**Findings:**
+
+1. **The selected Random Forest scores F1 0.8031 on test**, with accuracy 0.8377, precision 0.8146 and
+   recall 0.7919. It has the highest test ROC-AUC (0.9267) and PR-AUC (0.9144) of all five models.
+2. **The selection holds on unseen data.** Random Forest is still the best selection model on test,
+   0.0210 F1 ahead of the Decision Tree (0.8031 vs 0.7821). The top two keep their order. Logistic
+   Regression and KNN, which were only 0.0017 apart on validation, swap third and fourth place.
+3. **Validation was slightly optimistic for the selected model.** Its test F1 is 0.0157 below its
+   validation F1, and 1.5 fold-SDs below its CV mean. This is expected: picking the model with the best
+   validation score also picks some validation luck ("winner's curse"). The CV mean (0.8119 ± 0.0059)
+   was the more reliable estimate. Logistic Regression and the Decision Tree, which did not win, moved
+   by only −0.0006 and −0.0021.
+4. **No sign of leakage or overfitting.** Every model's test F1 lies within 1.5 fold-SDs of its CV mean,
+   and all models lose a similar, small amount. A leak would show up instead as test scores far above
+   anything seen in CV.
+5. **The bonus XGBoost** scores test F1 0.8067, 0.0036 above Random Forest. That is the same small gap as
+   on validation (0.0034), which confirms that the two ensembles are practically tied (section 4.5).
