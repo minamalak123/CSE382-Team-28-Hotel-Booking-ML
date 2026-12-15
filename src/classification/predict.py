@@ -16,6 +16,7 @@ from src.classification.baseline import TASK, output_dirs
 from src.classification.data import load_classification_frames
 from src.classification.final import read_selection, rebuild_tuned_pipeline
 from src.data.eda import CONFIG_PATH, MONTH_ORDER, load_config
+from src.data.split import clean_rows
 from src.features.feature_lists import (COLUMN_DECISIONS, ENGINEERED, add_engineered_features,
                                         get_feature_lists, select_features)
 
@@ -80,13 +81,39 @@ def validate_booking(booking: dict) -> pd.DataFrame:
     return frame
 
 
-def to_model_input(booking: dict) -> pd.DataFrame:
+def check_plausible(frame: pd.DataFrame, max_adr: float) -> None:
+    """Same rule as training (clean_rows): rows it removes are rejected, not predicted."""
+    if clean_rows(frame, max_adr).empty:
+        guests = frame["Adults"].iloc[0] + frame["Children"].iloc[0] + frame["Babies"].iloc[0]
+        reason = "a booking needs at least 1 guest" if guests == 0 else f"ADR must be <= {max_adr}"
+        raise ValueError(f"Not a valid booking ({reason}); such rows were removed before training")
+
+
+def to_model_input(booking: dict, max_adr: float | None = None) -> pd.DataFrame:
     """Validated raw fields + the engineered features, in the model's column order."""
+    if max_adr is None:
+        max_adr = load_config(CONFIG_PATH)["data"]["max_valid_adr"]
     try:
-        engineered = add_engineered_features(validate_booking(booking))
+        frame = validate_booking(booking)
+        check_plausible(frame, max_adr)
+        engineered = add_engineered_features(frame)
     except (ValueError, TypeError) as err:
         raise ValueError(f"Invalid booking: {err}") from err
     return engineered[FEATURES]
+
+
+def unseen_values(X: pd.DataFrame, pipe) -> dict:
+    """Categorical values the fitted encoder never saw in training (they fall into the rare bucket)."""
+    prep = pipe.named_steps["prep"]
+    encoder = prep.named_transformers_["cat"].named_steps["onehot"]
+    cat_columns = next(cols for name, _, cols in prep.transformers_ if name == "cat")
+    unseen = {}
+    for column, known in zip(cat_columns, encoder.categories_):
+        value = X[column].iloc[0]
+        value = "Missing" if pd.isna(value) else value
+        if value not in set(known):
+            unseen[column] = value
+    return unseen
 
 
 @lru_cache(maxsize=4)
@@ -108,7 +135,11 @@ def predict_cancellation(booking: dict, art_dir: Path | None = None) -> dict:
     if art_dir is None:
         art_dir = output_dirs(load_config(CONFIG_PATH))[1]
     pipe, meta = load_deployed(str(art_dir))
-    probability = float(pipe.predict_proba(to_model_input(booking))[0, 1])
+    X = to_model_input(booking)
+    for column, value in unseen_values(X, pipe).items():
+        warnings.warn(f"{column} value {value!r} was not seen in training; it is treated as a rare "
+                      f"category, so this prediction is less reliable")
+    probability = float(pipe.predict_proba(X)[0, 1])
     return {"probability": probability, "label": int(probability >= meta["threshold"]),
             "model": meta["model"], "threshold": meta["threshold"]}
 
