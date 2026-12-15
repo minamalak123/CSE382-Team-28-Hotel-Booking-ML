@@ -3,17 +3,21 @@ Tests for src/classification/compare.py on fake result files (no real data neede
 
 Complexity: a few tiny CSV files per test; the whole file runs in about a second.
 """
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from src.classification import compare
+from src.classification.models import MODEL_MODULES
 
-MODELS = compare.MODEL_ORDER
+MODELS = list(MODEL_MODULES)
+SELECTION = [m for m in MODELS if m != "xgboost"]
 
 
 def write_result(results_dir, model, config, f1, **extra):
-    """Write one fake results file in the agreed v2 format."""
+    """Write one fake results file in the agreed format."""
     rng = np.random.default_rng(len(model) + len(config))
     row = {"model": model, "config": config, "feature_set": "default", "fit_seconds": 1.5}
     for m in compare.METRICS:
@@ -26,20 +30,46 @@ def write_result(results_dir, model, config, f1, **extra):
     pd.DataFrame([row]).to_csv(folder / f"{model}_results.csv", index=False)
 
 
+def write_selection(results_dir, model="random_forest", compared=SELECTION):
+    (results_dir / "final").mkdir(parents=True, exist_ok=True)
+    record = {"model": model, "config": "tuned", "models_compared": list(compared)}
+    (results_dir / "final" / "selection_frozen.json").write_text(json.dumps(record))
+
+
 @pytest.fixture
 def full(tmp_path):
-    """All 4 models x {baseline, tuned}; tuned F1 is always 0.03 higher."""
+    """Every registered model x {baseline, tuned}; tuned F1 is always 0.03 higher."""
     for i, model in enumerate(MODELS):
         write_result(tmp_path, model, "baseline", 0.70 + i / 100)
         write_result(tmp_path, model, "tuned", 0.73 + i / 100)
     return tmp_path
 
 
-def test_full_grid_gives_eight_rows_in_fixed_order(full):
+def test_full_grid_gives_two_rows_per_model(full):
     table = compare.run(full)
-    assert len(table) == 8
-    assert list(table["model"]) == [m for m in MODELS for _ in range(2)]
-    assert list(table["config"]) == ["baseline", "tuned"] * 4
+    assert len(table) == 2 * len(MODELS)
+    assert list(table["config"]) == ["baseline", "tuned"] * len(MODELS)
+
+
+def test_without_selection_every_model_is_a_candidate(full):
+    table = compare.run(full)
+    assert set(table["role"]) == {"selection"}
+    assert list(dict.fromkeys(table["model"])) == MODELS
+
+
+def test_bonus_models_come_last_and_are_labelled(full):
+    write_selection(full)
+    table = compare.run(full)
+    order = list(dict.fromkeys(table["model"]))
+    assert order == SELECTION + ["xgboost"]
+    assert set(table.loc[table["model"] == "xgboost", "role"]) == {"bonus"}
+    assert set(table.loc[table["model"] != "xgboost", "role"]) == {"selection"}
+
+
+def test_tick_labels_mark_selected_and_bonus():
+    assert compare.tick_label("random_forest", "selection", "random_forest") == "random forest\n(selected)"
+    assert compare.tick_label("xgboost", "bonus", "random_forest") == "xgboost\n(bonus)"
+    assert compare.tick_label("knn", "selection", "random_forest") == "knn"
 
 
 def test_gain_is_tuned_minus_baseline(full):
@@ -51,11 +81,12 @@ def test_gain_is_tuned_minus_baseline(full):
 
 
 def test_outputs_are_written(full):
+    write_selection(full)
     compare.run(full)
     assert (full / "compare" / "model_comparison.csv").exists()
     assert (full / "compare" / "f1_baseline_vs_tuned.png").stat().st_size > 0
     saved = pd.read_csv(full / "compare" / "model_comparison.csv")
-    assert set(compare.required_columns()) <= set(saved.columns)
+    assert set(compare.required_columns()) | {"role"} <= set(saved.columns)
 
 
 def test_missing_file_fails_unless_partial(full):
@@ -63,7 +94,7 @@ def test_missing_file_fails_unless_partial(full):
     with pytest.raises(FileNotFoundError, match="knn_results.csv"):
         compare.run(full)
     table = compare.run(full, partial=True)
-    assert len(table) == 7
+    assert len(table) == 2 * len(MODELS) - 1
 
 
 def test_no_results_at_all_fails(tmp_path):
@@ -73,9 +104,8 @@ def test_no_results_at_all_fails(tmp_path):
 
 def test_wrong_config_inside_file_is_rejected(tmp_path):
     write_result(tmp_path, "knn", "baseline", 0.7)
-    (tmp_path / "baseline" / "knn_results.csv").rename(tmp_path / "baseline" / "keep.csv")
-    pd.read_csv(tmp_path / "baseline" / "keep.csv").assign(config="tuned").to_csv(
-        tmp_path / "baseline" / "knn_results.csv", index=False)
+    path = tmp_path / "baseline" / "knn_results.csv"
+    pd.read_csv(path).assign(config="tuned").to_csv(path, index=False)
     with pytest.raises(ValueError, match="expected 'baseline'"):
         compare.run(tmp_path, partial=True)
 
