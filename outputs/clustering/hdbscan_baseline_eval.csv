@@ -1,2 +1,2 @@
 algorithm,config,params,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,mean_membership,weak_member_pct,fit_seconds
-hdbscan,baseline,"min_cluster_size=1000, min_samples=34",0.233,0.2029,1.6183,623.405,1.96,8.28,21,12.92,0.8601,11.8206,68.1712
+hdbscan,baseline,"min_cluster_size=1000, min_samples=34",0.233,0.2029,1.6183,623.405,1.96,8.28,21,12.92,0.8601,11.8206,64.337

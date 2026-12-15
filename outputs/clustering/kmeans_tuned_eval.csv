@@ -1,2 +1,2 @@
 algorithm,config,params,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,stability_ari,fit_seconds
-kmeans,tuned,"init=k-means++, n_clusters=11, n_init=10",0.268,0.268,1.3318,823.1816,4.38,16.64,11,0.0,0.9642,2.7825
+kmeans,tuned,"init=k-means++, n_clusters=11, n_init=10",0.268,0.268,1.3318,823.1816,4.38,16.64,11,0.0,0.9642,2.0084
