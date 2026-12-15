@@ -1,0 +1,32 @@
+{
+  "model": "knn",
+  "best_params": {
+    "model__n_neighbors": 75,
+    "model__p": 1,
+    "model__weights": "distance"
+  },
+  "best_cv_f1": 0.744439972745503,
+  "search_space": {
+    "model__n_neighbors": [
+      11,
+      21,
+      31,
+      51,
+      75,
+      101
+    ],
+    "model__weights": [
+      "uniform",
+      "distance"
+    ],
+    "model__p": [
+      1,
+      2
+    ]
+  },
+  "search_type": "grid",
+  "n_iter": 24,
+  "scoring": "f1",
+  "cv_folds": 5,
+  "search_seconds": 179.24
+}
