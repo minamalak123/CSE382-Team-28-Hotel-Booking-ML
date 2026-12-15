@@ -1,0 +1,37 @@
+{
+  "model": "decision_tree",
+  "best_params": {
+    "model__class_weight": "balanced",
+    "model__max_depth": 12,
+    "model__min_samples_leaf": 20
+  },
+  "best_cv_f1": 0.7910660555628676,
+  "search_space": {
+    "model__max_depth": [
+      4,
+      6,
+      8,
+      10,
+      12,
+      15,
+      20,
+      null
+    ],
+    "model__min_samples_leaf": [
+      1,
+      5,
+      10,
+      20,
+      50
+    ],
+    "model__class_weight": [
+      null,
+      "balanced"
+    ]
+  },
+  "search_type": "grid",
+  "n_iter": 80,
+  "scoring": "f1",
+  "cv_folds": 5,
+  "search_seconds": 39.33
+}

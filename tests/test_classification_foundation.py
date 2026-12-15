@@ -83,10 +83,10 @@ def test_confusion_matrix_png_is_written(tmp_path):
 
 
 # ------------------------------------------------------------------ models registry
-def test_registry_lists_the_four_agreed_models():
-    assert set(registry.MODEL_MODULES) == {"logistic_regression", "xgboost", "random_forest", "knn"}
-    assert {"logistic_regression", "xgboost"} <= set(registry.available_models())
-
+def test_registry_lists_the_agreed_models():
+    assert set(registry.MODEL_MODULES) == {"logistic_regression", "decision_tree", "xgboost",
+                                           "random_forest", "knn"}
+    assert {"logistic_regression", "decision_tree", "xgboost"} <= set(registry.available_models())
 
 def test_unknown_model_raises_value_error():
     with pytest.raises(ValueError):

@@ -4,6 +4,7 @@ from types import ModuleType
 
 MODEL_MODULES = {
     "logistic_regression": "src.classification.models.logistic_regression",
+    "decision_tree": "src.classification.models.decision_tree",
     "xgboost": "src.classification.models.xgboost_clf",
     "random_forest": "src.classification.models.random_forest",
     "knn": "src.classification.models.knn",
@@ -31,4 +32,4 @@ def get_model(name: str) -> ModuleType:
         raise AttributeError(f"{path} is missing {missing}")
     if module.NAME != name:
         raise ValueError(f"{path} has NAME='{module.NAME}', expected '{name}'")
-    return module
+    return module 
