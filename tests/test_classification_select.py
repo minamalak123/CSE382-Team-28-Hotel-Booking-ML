@@ -68,6 +68,15 @@ def test_refuses_after_the_test_set_was_used(four_models):
         sel.select(four_models, NAMES)
 
 
+def test_only_the_named_models_can_be_selected(four_models):
+    chosen = ["logistic_regression", "random_forest", "knn"]
+    selection = sel.select(four_models, chosen)
+    assert selection["model"] == "random_forest"
+    assert {c["model"] for c in selection["candidates"]} == set(chosen)
+    saved = json.loads((four_models / "final" / "selection_frozen.json").read_text())
+    assert saved["models_compared"] == chosen
+
+
 def test_select_never_loads_data():
     source = inspect.getsource(sel)
     assert "load_classification_frames" not in source and "load_split" not in source

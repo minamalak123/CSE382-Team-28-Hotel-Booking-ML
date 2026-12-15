@@ -66,6 +66,7 @@ def select(out_dir: Path, names: list[str], preview: bool = False) -> dict:
     tuning_dir = out_dir / "tuning"
     ranked = rank_candidates(load_tuned_results(tuning_dir, names, allow_missing=preview))
     selection = build_selection(ranked, tuning_dir)
+    selection["models_compared"] = list(names)
     if not preview:
         final_dir.mkdir(parents=True, exist_ok=True)
         (final_dir / "selection_frozen.json").write_text(json.dumps(selection, indent=2))
@@ -76,16 +77,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Freeze the deployed classification model")
     parser.add_argument("--preview", action="store_true",
                         help="rank whatever tuned results exist; write nothing")
+    parser.add_argument("--models", nargs="+", metavar="NAME",
+                        help="models to choose from (default: all registered models)")
     args = parser.parse_args()
 
+    names = args.models or list(MODEL_MODULES)
+    unknown = sorted(set(names) - set(MODEL_MODULES))
+    if unknown:
+        parser.error(f"unknown model(s) {unknown}; registered: {list(MODEL_MODULES)}")
+
     out_dir, _ = output_dirs(load_config(CONFIG_PATH))
-    selection = select(out_dir, list(MODEL_MODULES), preview=args.preview)
+    selection = select(out_dir, names, preview=args.preview)
     print(pd.DataFrame(selection["candidates"]).to_string(index=False))
     print(f"\nSelected: {selection['model']}  (val F1 {selection['val_f1']:.4f}, "
           f"CV F1 {selection['cv_f1_mean']:.4f} +/- {selection['cv_f1_sd']:.4f}, "
           f"threshold {selection['threshold']})")
     if args.preview:
-        print("PREVIEW only: nothing written. Run without --preview once all 4 models are tuned.")
+        print("PREVIEW only: nothing written. Run without --preview once all chosen models are tuned.")
     else:
         print(f"Frozen: {out_dir / 'final' / 'selection_frozen.json'}")
 
