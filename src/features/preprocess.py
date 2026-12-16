@@ -25,11 +25,27 @@ from src.data.split import clean_rows, load_split
 from src.features.feature_lists import (TASKS, add_engineered_features,
                                         get_feature_lists, select_features)
 
-MIN_FREQ = 0.005          
-CLUSTER_MIN_FREQ = 0.01   
-CLUSTER_DROP_FIRST = False  
-CLUSTER_CAT_WEIGHT = "auto"  
-CLUSTER_PCA_VAR = None     
+MIN_FREQ = 0.005          # categories in <0.5% of train rows -> "infrequent"
+
+# ---------------------------------------------------------------- clustering defaults
+# Clustering is distance-based, so every choice here changes what "similar" means.
+CLUSTER_MIN_FREQ = 0.01    # pool categories under 1% of train rows -> "infrequent"
+CLUSTER_DROP_FIRST = False # keep EVERY level. With drop_first the dropped level sits at
+                           # the origin: it is w from every other level while two kept
+                           # levels are w*sqrt(2) apart, so one category per variable
+                           # looks artificially "closer" to all the others. Keeping all
+                           # levels makes any two different categories exactly w*sqrt(2)
+                           # apart (tests/test_clustering_common.py). The cost - a
+                           # rank-deficient one-hot block - only matters for
+                           # GMM(covariance_type="full"), which reg_covar handles.
+                           # Measured (space_experiment.csv): stability is a split
+                           # decision (k=5: 0.995 kept vs 0.956 dropped; best k: 0.964 vs
+                           # 0.984), so the equal-distance argument decides.
+CLUSTER_CAT_WEIGHT = "auto"  # "auto" = give the one-hot block the same total variance as
+                             # the numeric block (Gower's convention for mixed types).
+                             # A number applies that factor directly; 1.0 = unweighted.
+CLUSTER_PCA_VAR = None     # None = no PCA here. PCA is a COMPARED variant
+                           # (src/evaluation/dimred_clustering.py), not a hidden default.
 ART_DIR = Path("artifacts")
 OUT_DIR = Path("outputs/preprocess")
 
@@ -40,6 +56,24 @@ def as_object_array(X):
 
 
 class CategoricalBlockWeight(BaseEstimator, TransformerMixin):
+    """Multiply the trailing (one-hot) columns so the two blocks carry equal distance.
+
+    WHY. A standardised numeric column has variance exactly 1. A one-hot column has
+    variance p(1-p) <= 0.25. So in an unweighted mixed space the NUMBER of columns of
+    each type decides importance, not their information.
+
+    WHAT "auto" DOES. weight_ = sqrt(var_numeric_block / var_onehot_block), measured on
+    the rows it is FITTED on, so the two blocks end up with the same total variance.
+    The weight multiplies VALUES, so variance scales by its SQUARE.
+
+    Link to k-prototypes (Huang 1998), the textbook algorithm for mixed data: two
+    different categories are w*sqrt(2) apart here, i.e. they add 2*w^2 to the squared
+    distance - exactly k-prototypes' gamma per categorical mismatch. K-Means in this
+    space is therefore k-prototypes with gamma = 2*w^2 and mean (not mode) centres.
+
+    Scaling only ever applies to columns n_numeric: onwards.
+    Complexity: fit Time O(n*p), Space O(p); transform Time O(n*p), Space O(n*p).
+    """
 
     def __init__(self, n_numeric: int, weight: float | str = CLUSTER_CAT_WEIGHT):
         self.n_numeric = n_numeric
@@ -102,8 +136,8 @@ def build_clustering_preprocessor(
     1. numeric: median impute -> Yeo-Johnson PowerTransformer(standardize=True).
        Yeo-Johnson straightens the long right tails (LeadTime, TotalNights) without
        needing a separate log step, and standardising puts every column at variance 1.
-    2. categorical: constant impute -> one-hot, rare levels pooled into "infrequent",
-       one level per variable dropped (drop_first) so the block is full rank.
+    2. categorical: constant impute -> one-hot, rare levels pooled into "infrequent";
+       every level kept by default (see CLUSTER_DROP_FIRST for why).
     3. CategoricalBlockWeight: give the one-hot block the same say as the numeric block.
     4. optional PCA, for the dimensionality-reduction comparison only.
 
@@ -117,7 +151,7 @@ def build_clustering_preprocessor(
     100% of the returning guests and nothing else; see reports/Clustering.md).
 
     Complexity: fit Time O(n*p + n*log n) (the power transform's lambda search),
-    Space O(n*p). ~0.9 s for n = 46,867, p = 14.
+    Space O(n*p). ~0.9 s for n = 46,867, p = 17.
     """
     numeric, categorical = list(numeric), list(categorical)
     ct = ColumnTransformer([

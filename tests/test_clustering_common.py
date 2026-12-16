@@ -306,3 +306,11 @@ def test_real_eval_sample_is_5000_training_rows():
     ev = eval_sample(train, st["seed"], st["eval_sample_size"])
     assert len(ev) == 5_000
     assert set(ev.index) <= set(train.index) and not set(ev.index) & set(val.index)
+
+def test_space_record_reports_the_fitted_space():
+    from src.clustering.common import space_record
+    df = fake_train()
+    pre = build_preprocessor(NUM, CAT).fit(df[NUM + CAT])
+    rec = space_record(pre)
+    assert rec["space_dims"] == pre.transform(df[NUM + CAT]).shape[1]
+    assert rec["onehot_weight"] == pytest.approx(pre.named_steps["weight"].weight_, abs=1e-4)

@@ -63,8 +63,14 @@ def plot_variance(table: pd.DataFrame, k90: int, k95: int, path: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["classification", "regression"], default="classification")
+    ap.add_argument("--task", choices=["classification", "regression", "clustering"],
+                    default="classification")
     task = ap.parse_args().task
+
+    if task == "clustering":
+        from src.evaluation.dimred_clustering import main as clustering_main
+        clustering_main()
+        return
 
     cfg = load_config(CONFIG_PATH)
     seed = cfg["project"]["random_seed"]

@@ -163,3 +163,13 @@ def test_hdbscan_extras_and_membership_plot(tmp_path):
     path = tmp_path / "membership.png"
     plot_membership(model, path)
     assert path.exists() and path.stat().st_size > 1000
+
+
+# ----------------------------------------------------------- DBSCAN rule of thumb
+def test_min_samples_is_twice_the_dimensions_with_a_floor():
+    from src.clustering.algorithms import CLUSTER_SPACE_DIMS, min_samples_for
+    assert min_samples_for(17) == 34
+    assert min_samples_for(1) == 4                       # floor for tiny spaces
+    assert DBSCAN_MIN_SAMPLES == min_samples_for(CLUSTER_SPACE_DIMS)
+    with pytest.raises(ValueError):
+        min_samples_for(0)

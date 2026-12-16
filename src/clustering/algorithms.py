@@ -4,10 +4,28 @@ from sklearn.mixture import GaussianMixture
 BASELINE_K = 5
 REG_COVAR = 1e-6
 
-DBSCAN_MIN_SAMPLES = 34
+# DBSCAN rule of thumb: min_samples = 2 x the number of dimensions of the clustering
+# space (Sander et al. 1998). The baselines DERIVE both DBSCAN numbers from the fitted
+# space every run (min_samples_for(Z.shape[1]), then eps from the k-distance knee), so a
+# change to the features can never leave a stale number behind. The two constants below
+# are only fallbacks for make_model("dbscan") called without parameters.
+MIN_SAMPLES_PER_DIM = 2
+CLUSTER_SPACE_DIMS = 17      # 5 numeric + 12 one-hot (every level kept, 1 % pooling)
 
-DBSCAN_KNEE_EPS = 1.21
 
+def min_samples_for(n_dims: int) -> int:
+    """2 x dimensions, never below 4 (the usual floor for 2-D data)."""
+    if n_dims < 1:
+        raise ValueError(f"n_dims must be >= 1, got {n_dims}")
+    return max(MIN_SAMPLES_PER_DIM * int(n_dims), 4)
+
+
+DBSCAN_MIN_SAMPLES = min_samples_for(CLUSTER_SPACE_DIMS)   # = 34, fallback only
+DBSCAN_KNEE_EPS = 1.21                                     # knee at 34-NN, fallback only
+
+# HDBSCAN baseline: the smallest group it may call a cluster is ~2 % of the 46,867 train
+# rows (the same min_cluster_pct rule the other algorithms are held to), and min_samples
+# uses the same 2 x dimensions rule as DBSCAN.
 HDBSCAN_MIN_CLUSTER_SIZE = 1000
 
 BASELINE = {

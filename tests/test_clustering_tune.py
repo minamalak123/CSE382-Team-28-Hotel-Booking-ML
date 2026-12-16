@@ -247,3 +247,11 @@ def test_choose_prefers_stability_then_fewer_clusters():
     assert int(choose(c, "kmeans")["n_clusters"]) == 4          
     c["stability_ari"] = [0.95, 0.95, 0.945]                    
     assert int(choose(c, "kmeans")["n_clusters"]) == 3          
+
+def test_stability_keeps_a_baseline_s_own_n_init():
+    """Baselines pass their own n_init; stability must not add a second one."""
+    from src.clustering.tune import stability
+    from src.clustering.algorithms import make_model
+    Z = blobs()
+    ref = make_model("gmm", 42, n_components=3, n_init=1).fit(Z).predict(Z)
+    assert stability("gmm", {"n_components": 3, "n_init": 1}, Z, ref, 42) > 0.95

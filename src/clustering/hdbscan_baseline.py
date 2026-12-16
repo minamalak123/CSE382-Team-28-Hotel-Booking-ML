@@ -1,4 +1,4 @@
-"""HDBSCAN baseline: min_cluster_size = 1000 (~2 % of train), min_samples = 28 (2 x dims).
+"""HDBSCAN baseline: min_cluster_size = 1000 (~2 % of train), min_samples = 2 x dims.
 
 HDBSCAN is DBSCAN without a single global eps. It builds the whole density hierarchy
 and keeps the clusters that stay stable across many density levels, so dense and sparse
@@ -17,9 +17,12 @@ import numpy as np
 import pandas as pd
 from sklearn.pipeline import Pipeline
 
-from src.clustering.algorithms import describe, make_model
+from src.clustering.algorithms import (HDBSCAN_MIN_CLUSTER_SIZE, describe, make_model,
+                                       min_samples_for)
+from src.clustering.tune import stability
 from src.clustering.common import (ART_DIR, OUT_DIR, eval_sample, fit_preprocessor,
-                                   load_cluster_data, plot_pca, profile, score, settings)
+                                   load_cluster_data, plot_pca, profile, score, settings,
+                                   space_record)
 
 NAME = "hdbscan"
 
@@ -59,13 +62,17 @@ def main() -> None:
     pre, Z_tr, _ = fit_preprocessor(train, val, numeric, categorical, st)
     print(f"2) {Z_tr.shape[0]:,} train rows x {Z_tr.shape[1]} dimensions")
 
-    print(f"3) fit baseline HDBSCAN ({describe(NAME)})")
+    # derived from THIS space, like the DBSCAN baseline: never a stale stored number
+    params = {"min_cluster_size": HDBSCAN_MIN_CLUSTER_SIZE,
+              "min_samples": min_samples_for(Z_tr.shape[1])}
+    print(f"3) fit baseline HDBSCAN ({describe(NAME, **params)})")
     t0 = time.time()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", FutureWarning)
-        model = make_model(NAME, seed).fit(Z_tr)
+        model = make_model(NAME, seed, **params).fit(Z_tr)
     fit_seconds = time.time() - t0
     labels = model.labels_
+    stab = stability(NAME, params, Z_tr, labels, seed)
     metrics = score(Z_tr, labels, seed, st["silhouette_sample_size"])
     extras = hdbscan_extras(model)
     print(f"   fitted in {fit_seconds:.1f}s: {metrics['n_clusters']} clusters, "
@@ -77,7 +84,7 @@ def main() -> None:
 
     print("4) figures and cluster profiles (cluster -1 = noise)")
     plot_pca(Z_tr, labels, seed, OUT_DIR / "12_hdbscan_pca_clusters.png",
-             title=f"HDBSCAN clusters (train, {describe(NAME)}) in PCA 2-D space; -1 = noise")
+             title=f"HDBSCAN clusters (train, {describe(NAME, **params)}) in PCA 2-D space; -1 = noise")
     plot_membership(model, OUT_DIR / "13_hdbscan_membership.png")
     prof = profile(train, labels, numeric, categorical)
     prof.to_csv(OUT_DIR / "cluster_profiles_hdbscan.csv")
@@ -87,9 +94,10 @@ def main() -> None:
     print(f"5) score on the shared evaluation sample ({st['eval_sample_size']:,} train rows)")
     ev = eval_sample(train, seed, st["eval_sample_size"])
     pos = train.index.get_indexer(ev.index)        # no predict(): reuse the fitted labels
-    row = {"algorithm": NAME, "config": "baseline", "params": describe(NAME),
+    row = {"algorithm": NAME, "config": "baseline", "params": describe(NAME, **params),
            **score(Z_tr[pos], labels[pos], seed, st["eval_sample_size"]),
-           **extras, "fit_seconds": round(fit_seconds, 4)}
+           **extras, "stability_ari": stab, "fit_seconds": round(fit_seconds, 4),
+           **space_record(pre, st)}
     pd.DataFrame([row]).round(4).to_csv(OUT_DIR / "hdbscan_baseline_eval.csv", index=False)
     print("   " + ", ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"
                             for k, v in row.items() if k not in ("algorithm", "config", "params")))

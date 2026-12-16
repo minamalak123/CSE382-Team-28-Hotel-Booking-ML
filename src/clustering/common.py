@@ -110,6 +110,21 @@ def space_kwargs(st: dict | None) -> dict:
             "min_frequency": st["onehot_min_frequency"], "random_state": st["seed"]}
 
 
+def space_record(pre, st: dict | None = None) -> dict:
+    """The feature-space settings behind a result row, so every *_eval.csv records the
+    preprocessing configuration it was produced with (spec section 12)."""
+    w = pre.named_steps["weight"]
+    n_out = len(pre.named_steps["ct"].get_feature_names_out())
+    rec = {"space_dims": int(pre.named_steps["pca"].n_components_)
+           if "pca" in pre.named_steps else n_out,
+           "onehot_weight": round(float(w.weight_), 4)}
+    if st is not None:
+        rec.update({"onehot_drop_first": st["onehot_drop_first"],
+                    "onehot_min_frequency": st["onehot_min_frequency"],
+                    "pca_var": st["pca_var"]})
+    return rec
+
+
 def fit_preprocessor(train, val, numeric, categorical, st: dict | None = None):
     """Fit the preprocessor ONCE on train and transform train and val with it.
     Returns (fitted_preprocessor, Z_train, Z_val). Reuse the fitted object inside the

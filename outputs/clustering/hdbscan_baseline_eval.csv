@@ -1,2 +1,2 @@
-algorithm,config,params,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,mean_membership,weak_member_pct,fit_seconds
-hdbscan,baseline,"min_cluster_size=1000, min_samples=34",0.233,0.2029,1.6183,623.405,1.96,8.28,21,12.92,0.8601,11.8206,64.337
+algorithm,config,params,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,mean_membership,weak_member_pct,stability_ari,fit_seconds,space_dims,onehot_weight,onehot_drop_first,onehot_min_frequency,pca_var
+hdbscan,baseline,"min_cluster_size=1000, min_samples=34",0.233,0.2029,1.6183,623.405,1.96,8.28,21,12.92,0.8601,11.8206,0.6013,64.4417,17,2.1289,False,0.01,

@@ -23,7 +23,8 @@ def extender(Z_fit, labels):
 from src.clustering.algorithms import (ALGORITHMS, DENSITY_BASED, SUPPORTS_N_INIT,
                                        describe, make_model)
 from src.clustering.common import (ART_DIR, OUT_DIR, eval_sample, fit_preprocessor,
-                                   load_cluster_data, plot_pca, profile, score_eval, settings)
+                                   load_cluster_data, plot_pca, profile, score_eval, settings,
+                                   space_record)
 
 # Which number each algorithm is tuned on, and whether lower or higher wins.
 CRITERION = {"kmeans": ("silhouette", "max"),
@@ -242,8 +243,11 @@ def plot_dbscan_search(res: pd.DataFrame, best: dict, path: Path, st: dict) -> N
 def stability(name: str, params: dict, Z_fit, ref_labels, seed: int,
               reps: int = STABILITY_REPS, frac: float = STABILITY_FRAC) -> float:
     """Mean adjusted Rand index between the full fit's labels and refits on random
-    subsets, compared on the rows each subset contains (noise -1 counts as a label)."""
-    extra = {"n_init": TUNING_N_INIT} if name in SUPPORTS_N_INIT else {}
+    subsets, compared on the rows each subset contains (noise -1 counts as a label).
+    Restartable algorithms use TUNING_N_INIT unless `params` sets n_init itself (the
+    baselines pass their own, so a baseline is measured exactly as it was fitted)."""
+    extra = ({"n_init": TUNING_N_INIT}
+             if name in SUPPORTS_N_INIT and "n_init" not in params else {})
     rng = np.random.RandomState(seed)
     scores = []
     for i in range(reps):
@@ -378,14 +382,12 @@ def main() -> None:
     if name == "gmm":
         plot_gmm_search(res, {**best_params, "_bic": model.bic(Z_tr)},
                         OUT_DIR / "05_gmm_bic.png", st)
+    # the star marks the configuration actually CHOSEN (the most stable of the
+    # shortlist), which need not be the single highest score
     if name == "dbscan":
-        chosen = res[eligible(res, name, st)]
-        chosen = chosen.loc[chosen[metric].idxmax()]
-        plot_dbscan_search(res, chosen, OUT_DIR / "09_dbscan_search.png", st)
+        plot_dbscan_search(res, best, OUT_DIR / "09_dbscan_search.png", st)
     if name == "hdbscan":
-        chosen = res[eligible(res, name, st)]
-        chosen = chosen.loc[chosen[metric].idxmax()]
-        plot_hdbscan_search(res, chosen, OUT_DIR / "14_hdbscan_search.png", st)
+        plot_hdbscan_search(res, best, OUT_DIR / "14_hdbscan_search.png", st)
     plot_pca(Z_tr, labels, seed, OUT_DIR / f"{name}_tuned_pca.png",
              title=f"{name} tuned ({describe(name, **best_params, **extra)}) in PCA 2-D space")
     profile(train, labels, numeric, categorical).to_csv(
@@ -396,12 +398,13 @@ def main() -> None:
         lab_ev = model.labels_
     else:
         lab_ev = model.predict(Z_ev) if hasattr(model, "predict") else labels[eval_pos]
-    ref = model.predict(Z_fit) if hasattr(model, "predict") else model.labels_
-    stab = stability(name, best_params, Z_fit, ref, seed)
+    # already measured for this exact configuration (same seed, same n_init) in step 3
+    stab = float(best["stability_ari"])
     print(f"   stability (mean ARI over {STABILITY_REPS} refits on {STABILITY_FRAC:.0%} "
           f"subsets): {stab:.3f}")
     row = {"algorithm": name, "config": "tuned", "params": describe(name, **best_params, **extra),
-           **score_eval(Z_ev, lab_ev), "stability_ari": stab, "fit_seconds": round(fit_seconds, 4)}
+           **score_eval(Z_ev, lab_ev), "stability_ari": stab, "fit_seconds": round(fit_seconds, 4),
+           **space_record(pre, st)}
     if name == "gmm":
         row["bic_train"] = model.bic(Z_tr)
         row["mean_max_proba_train"] = float(model.predict_proba(Z_tr).max(axis=1).mean())

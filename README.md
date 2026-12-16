@@ -57,8 +57,33 @@ Run the initial data validation script:
 python src/data/validate_data.py
 ```
 
+## Clustering (Task C)
+
+Run from the project folder, in this order. Each script loads `data/raw/H2.csv`, rebuilds the
+team split, fits the clustering preprocessor on TRAIN rows only, and writes tables and figures
+to `outputs/clustering/` and fitted pipelines to `artifacts/` (not committed).
+
+```bash
+python -m src.data.split                        # once: saves the team's train/val/test split
+python -m src.clustering.kmeans_baseline        # baselines: < 1 min each
+python -m src.clustering.gmm_baseline
+python -m src.clustering.agglomerative_baseline
+python -m src.clustering.dbscan_baseline
+python -m src.clustering.hdbscan_baseline
+python -m src.clustering.tune kmeans            # tuning: kmeans / agglomerative ~1-2 min
+python -m src.clustering.tune agglomerative
+python -m src.clustering.tune gmm               # ~10 min
+python -m src.clustering.tune dbscan            # ~15 min
+python -m src.clustering.tune hdbscan           # ~60 min
+python -m src.clustering.compare                # baseline-vs-tuned table + figure
+python -m src.clustering.space_experiment       # feature-space choices, ~5 min
+python -m src.evaluation.dimred_clustering      # clustering with vs without PCA, ~5 min
+python -m pytest -q tests                       # all tests
+```
+
+Method, results, interpretation and the clustering leakage audit: `reports/Clustering.md`.
+
 ## Project Status
 
 Milestone 1 (in progress): Milestone 1 Done.
 
-Next Up: Milestone 2.
