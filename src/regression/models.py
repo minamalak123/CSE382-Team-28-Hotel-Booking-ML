@@ -1,9 +1,20 @@
-from sklearn.linear_model import Ridge
+from sklearn.dummy import DummyRegressor
+from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.tree import DecisionTreeRegressor
 from sklearn.ensemble import RandomForestRegressor
 from xgboost import XGBRegressor
+from src.features.feature_lists import get_feature_lists
 from src.features.preprocess import make_model_pipeline
 from sklearn.neural_network import MLPRegressor
+
+
+def build_mean_predictor():
+    return make_model_pipeline("regression", DummyRegressor())
+
+
+def build_linear_regression():
+    return make_model_pipeline("regression", LinearRegression())
+
 
 def build_ridge(alpha: float = 1.0):
     return make_model_pipeline("regression", Ridge(alpha=alpha))
@@ -65,29 +76,6 @@ def build_xgboost(
 
 
 
-def build_xgboost_v2(
-    n_estimators: int = 400,
-    learning_rate: float = 0.1,
-    max_depth: int = 8,
-    min_child_weight: float = 30,
-    reg_lambda: float = 10,
-    subsample: float = 0.8,
-    colsample_bytree: float = 0.8,
-    seed: int = 42
-):
-    booster = XGBRegressor(
-        n_estimators=n_estimators,
-        learning_rate=learning_rate,
-        max_depth=max_depth,
-        min_child_weight=min_child_weight,
-        reg_lambda=reg_lambda,
-        subsample=subsample,
-        colsample_bytree=colsample_bytree,
-        random_state=seed,
-        n_jobs=-1
-    )
-
-    return make_model_pipeline("regression", booster)
 def build_mlp(
     hidden_layer_sizes=(64, 32),
     alpha: float = 1e-3,
@@ -111,3 +99,43 @@ def build_mlp(
     )
 
     return make_model_pipeline("regression", mlp)
+
+
+BUILDERS = {
+    "ridge": lambda seed: build_ridge(),
+    "decision_tree": lambda seed: build_decision_tree(seed=seed),
+    "random_forest": lambda seed: build_random_forest(seed=seed),
+    "xgboost": lambda seed: build_xgboost(seed=seed),
+    "mlp": lambda seed: build_mlp(seed=seed),
+}
+
+# Fixed reference models: not tuned and not part of the model selection.
+REFERENCES = {
+    "mean_predictor": build_mean_predictor,
+    "linear_regression": build_linear_regression,
+}
+
+YEAR = "ArrivalDateYear"
+
+
+def strict_drop() -> set:
+    """Columns the strict feature list leaves out (the 'uncertain' tier in feature_lists.py)."""
+    normal = get_feature_lists("regression")
+    strict = get_feature_lists("regression", strict=True)
+    return {c for part in ("numeric", "categorical") for c in normal[part] if c not in strict[part]}
+
+
+def make_pipeline(name, params, seed, keep_year=True, strict=False, drop=()):
+    """Model `name` with the given (tuned) params, optionally without the year, strict features
+    or any other listed columns (`drop`)."""
+    pipe = BUILDERS[name](seed).set_params(**params)
+    drop = set(drop)
+    if not keep_year:
+        drop.add(YEAR)
+    if strict:
+        drop |= strict_drop()
+    if drop:
+        # Columns no transformer lists are dropped, so only the feature lists change.
+        pipe.set_params(prep__transformers=[
+            (n, t, [c for c in cols if c not in drop]) for n, t, cols in pipe["prep"].transformers])
+    return pipe

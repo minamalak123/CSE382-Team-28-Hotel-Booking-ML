@@ -50,7 +50,10 @@ def check_split_artifact(cfg: dict, split_file: Path = SPLIT_FILE,
 def _load_checked_split(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     df = _load_clean(cfg)
     _check(df, SPLIT_FILE, SUMMARY_FILE)
-    return load_split(add_engineered_features(df))
+    # The ADR task covers paid bookings only: zero-ADR rows leave all three splits,
+    # after the split is checked, so no row changes split.
+    parts = load_split(add_engineered_features(df))
+    return tuple(part[part["ADR"] != 0] for part in parts)
 
 
 def load_regression_frames(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -62,12 +65,23 @@ def load_test_frame(cfg: dict) -> pd.DataFrame:
     return _load_checked_split(cfg)[2]
 
 
+def integrity_report(cfg: dict) -> pd.DataFrame:
+    """Shared split counts (before the ADR filter) next to the ADR-task counts (after it)."""
+    report = check_split_artifact(cfg).rename(
+        columns={"rows": "split_rows", "expected_rows": "split_expected_rows"})
+    counts = dict(zip(("train", "val", "test"), map(len, _load_checked_split(cfg))))
+    report["regression_rows_adr_positive"] = report["split"].map(counts)
+    report["zero_adr_rows_removed"] = report["split_rows"] - report["regression_rows_adr_positive"]
+    return report
+
+
 def main() -> None:
-    report = check_split_artifact(load_config(CONFIG_PATH))
+    report = integrity_report(load_config(CONFIG_PATH))
     REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
     report.to_csv(REPORT_FILE, index=False)
     print(report.to_string(index=False))
-    print("total:", report["rows"].sum())
+    print("total before the ADR filter:", report["split_rows"].sum(),
+          "| after (regression):", report["regression_rows_adr_positive"].sum())
     print(f"Split OK -> {REPORT_FILE}")
 
 

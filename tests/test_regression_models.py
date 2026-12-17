@@ -3,9 +3,10 @@ import pytest
 from sklearn.linear_model import Ridge
 from sklearn.tree import DecisionTreeRegressor
 from xgboost import XGBRegressor
-from src.regression.models import build_xgboost
 from src.features.feature_lists import select_features
-from src.regression.models import build_decision_tree, build_ridge
+from src.regression.models import (BUILDERS, REFERENCES, YEAR, build_decision_tree, build_ridge,
+                                   build_xgboost, make_pipeline, strict_drop)
+from src.regression.tune import SPECS
 from tests.test_preprocess import fake_bookings
 
 
@@ -90,3 +91,48 @@ def test_xgboost_fits_predicts_and_is_repeatable(train_val):
     assert [n for n, _ in first.steps] == ["prep", "model"]
     assert pred.shape == (len(val),) and np.isfinite(pred).all()
     assert np.allclose(pred, second.predict(X_va))
+
+
+def _features(pipe, X):
+    return set(pipe["prep"].fit(X).get_feature_names_out())
+
+
+def test_five_models_and_tuning_uses_the_same_ones():
+    assert list(BUILDERS) == ["ridge", "decision_tree", "random_forest", "xgboost", "mlp"]
+    assert list(SPECS) == list(BUILDERS)
+
+
+def test_strict_drop_is_country_and_special_requests():
+    assert strict_drop() == {"Country", "TotalOfSpecialRequests"}
+
+
+@pytest.mark.parametrize("name", list(BUILDERS))
+def test_dropping_year_removes_only_the_year(name, train_val):
+    X, _ = select_features(train_val[0], "regression")
+    full = _features(make_pipeline(name, {}, 42), X)
+    no_year = _features(make_pipeline(name, {}, 42, keep_year=False), X)
+    assert full - no_year == {"num__ArrivalDateYear"} and no_year <= full
+    assert YEAR in X.columns                                  # the raw column stays in X
+
+
+def test_strict_removes_only_the_uncertain_features(train_val):
+    X, _ = select_features(train_val[0], "regression")
+    full = _features(make_pipeline("xgboost", {}, 42), X)
+    strict = _features(make_pipeline("xgboost", {}, 42, strict=True), X)
+    removed = full - strict
+    assert "num__TotalOfSpecialRequests" in removed and "num__ArrivalDateYear" not in removed
+    assert all(c == "num__TotalOfSpecialRequests" or c.startswith("cat__Country_") for c in removed)
+
+
+def test_tuned_params_survive_dropping_features():
+    params = {"model__max_depth": 4, "prep__cat__onehot__min_frequency": 0.02}
+    pipe = make_pipeline("xgboost", params, 42, keep_year=False, strict=True)
+    assert pipe.get_params()["model__max_depth"] == 4
+    assert pipe.get_params()["prep__cat__onehot__min_frequency"] == 0.02
+
+
+def test_reference_models_are_fixed_and_not_tuned():
+    assert [type(REFERENCES[n]()["model"]).__name__ for n in REFERENCES] == [
+        "DummyRegressor", "LinearRegression"]
+    assert all([s for s, _ in REFERENCES[n]().steps] == ["prep", "model"] for n in REFERENCES)
+    assert not set(REFERENCES) & (set(BUILDERS) | set(SPECS))

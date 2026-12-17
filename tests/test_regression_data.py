@@ -3,7 +3,8 @@ import pandas as pd
 import pytest
 from src.data.eda import load_config, load_h2
 from src.data.split import SPLIT_FILE, clean_rows, twin_groups
-from src.regression.data import check_split_artifact, load_regression_frames, load_test_frame
+from src.regression.data import (check_split_artifact, integrity_report, load_regression_frames,
+                                 load_test_frame)
 
 RAW = Path("data/raw/H2.csv")
 
@@ -66,16 +67,21 @@ def test_twins_in_different_splits_fail(cfg, labels, tmp_path):
         check_split_artifact(cfg, split_file=_write(bad, tmp_path))
 
 
+def _paid_ids(cfg, labels, split):
+    df = clean_rows(load_h2(RAW), cfg["data"]["max_valid_adr"])
+    return set(labels[labels == split].index) & set(df.index[df["ADR"] != 0])
+
+
 def test_loader_returns_only_train_and_val(cfg, labels):
     train, val = load_regression_frames(cfg)
-    assert set(train.index) == set(labels[labels == "train"].index)
-    assert set(val.index) == set(labels[labels == "val"].index)
+    assert set(train.index) == _paid_ids(cfg, labels, "train")
+    assert set(val.index) == _paid_ids(cfg, labels, "val")
     assert {"TotalNights", "ArrivalDayOfWeek", "HasCompany"} <= set(train.columns)
 
 
 def test_test_loader_returns_only_test_rows(cfg, labels):
     test = load_test_frame(cfg)
-    assert set(test.index) == set(labels[labels == "test"].index)
+    assert set(test.index) == _paid_ids(cfg, labels, "test")
     assert not set(test.index) & set(labels[labels != "test"].index)
     assert {"TotalNights", "ArrivalDayOfWeek", "HasCompany"} <= set(test.columns)
 
@@ -98,6 +104,16 @@ def test_expected_counts_come_from_the_summary_file(cfg, tmp_path):
 def test_missing_summary_file_fails(cfg, tmp_path):
     with pytest.raises(FileNotFoundError, match="python -m src.data.split"):
         check_split_artifact(cfg, summary_file=tmp_path / "nope.csv")
+
+
+def test_integrity_report_shows_counts_before_and_after_the_adr_filter(cfg):
+    report = integrity_report(cfg).set_index("split")
+    train, val = load_regression_frames(cfg)
+    after = {"train": len(train), "val": len(val), "test": len(load_test_frame(cfg))}
+    assert report["split_rows"].to_dict() == {"train": 47_496, "val": 15_833, "test": 15_833}
+    assert report["regression_rows_adr_positive"].to_dict() == after
+    assert (report["zero_adr_rows_removed"]
+            == report["split_rows"] - report["regression_rows_adr_positive"]).all()
 
 
 def test_report_order_is_train_val_test(cfg):

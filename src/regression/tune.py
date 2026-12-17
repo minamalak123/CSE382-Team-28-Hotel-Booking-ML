@@ -1,74 +1,56 @@
 import argparse
 import hashlib
 import json
+import time
 from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
 from scipy.stats import loguniform, randint, uniform
-from sklearn.model_selection import RandomizedSearchCV
+from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
 from src.data.eda import CONFIG_PATH, load_config
 from src.data.split import cv_folds
 from src.features.feature_lists import select_features
 from src.regression.data import load_regression_frames
-from src.regression.evaluate import fold_summary
-from src.regression.models import (build_decision_tree, build_mlp, build_random_forest,
-                                   build_ridge, build_xgboost, build_xgboost_v2)
+from src.regression.evaluate import SCORING, fold_summary
+from src.regression.models import BUILDERS
 
 OUT_DIR = Path("outputs/regression/tuning")
 ARTIFACT_DIR = Path("artifacts/regression")
 SUMMARY_FILE = "tuning_summary.json"
 
-SCORING = {"rmse": "neg_root_mean_squared_error", "mae": "neg_mean_absolute_error", "r2": "r2"}
-
 SPECS = {
-    "ridge": (lambda seed: build_ridge(),
+    "ridge": (BUILDERS["ridge"],
               {"model__alpha": np.logspace(-3, 3, 13).tolist()}, 13),   # 13 values, all tried
-    "decision_tree": (lambda seed: build_decision_tree(seed=seed),
-                      {"model__max_depth": randint(4, 31),
+    "decision_tree": (BUILDERS["decision_tree"],
+                      {"model__max_depth": [None, *range(4, 31)],
                        "model__min_samples_split": randint(2, 61),
-                       "model__min_samples_leaf": randint(1, 51)}, 30),
-    "random_forest": (lambda seed: build_random_forest(seed=seed),
+                       "model__min_samples_leaf": randint(1, 101)}, 50),
+    "random_forest": (BUILDERS["random_forest"],
                       {"model__n_estimators": randint(100, 301),
-                       "model__max_depth": [None, *range(10, 41)],
-                       "model__min_samples_leaf": randint(1, 11),
-                       "model__max_features": uniform(0.2, 0.8)}, 15),
-    "xgboost": (lambda seed: build_xgboost(seed=seed),
-                {"model__n_estimators": randint(100, 801),
-                 "model__learning_rate": loguniform(0.02, 0.3),
+                       "model__max_depth": [None, *range(8, 41)],
+                       "model__min_samples_leaf": randint(1, 21),
+                       "model__max_features": uniform(0.2, 0.6)}, 30),
+    "xgboost": (BUILDERS["xgboost"],
+                {"model__n_estimators": randint(100, 1201),
+                 "model__learning_rate": loguniform(0.01, 0.3),
                  "model__max_depth": randint(3, 11),
-                 "model__subsample": uniform(0.6, 0.4),
-                 "model__colsample_bytree": uniform(0.5, 0.5)}, 15),
-    "xgboost_v2": (lambda seed: build_xgboost_v2(seed=seed),
-                   {"model__n_estimators": randint(300, 1201),
-                    "model__learning_rate": loguniform(0.02, 0.15),
-                    "model__max_depth": randint(3, 7),
-                    "model__min_child_weight": loguniform(20, 300),
-                    "model__gamma": loguniform(0.01, 50),
-                    "model__reg_lambda": loguniform(1, 100),
-                    "model__reg_alpha": loguniform(0.01, 50),
-                    "model__subsample": uniform(0.5, 0.3),
-                    "model__colsample_bytree": uniform(0.4, 0.4),
-                    "model__max_bin": randint(32, 257),
-                    "prep__cat__onehot__min_frequency": [0.005, 0.01, 0.02, 0.05]}, 60),
-    "mlp": (lambda seed: build_mlp(seed=seed),
+                 "model__min_child_weight": loguniform(1, 100),
+                 "model__gamma": uniform(0, 20),
+                 "model__reg_alpha": [0.0, 0.01, 0.1, 0.5, 1.0, 5.0, 10.0, 50.0],
+                 "model__reg_lambda": loguniform(0.1, 100),
+                 "model__subsample": uniform(0.5, 0.5),
+                 "model__colsample_bytree": uniform(0.5, 0.5),
+                 "model__max_bin": randint(32, 257),
+                 "prep__cat__onehot__min_frequency": [0.005, 0.01, 0.02, 0.05]}, 60),
+    "mlp": (BUILDERS["mlp"],
             {"model__hidden_layer_sizes": [(32,), (64,), (128,), (64, 32), (128, 64), (128, 64, 32)],
-             "model__alpha": loguniform(1e-5, 1e-1),
+             "model__alpha": loguniform(1e-5, 1.0),
              "model__learning_rate_init": loguniform(1e-4, 1e-2),
-             "model__batch_size": [128, 256, 512]}, 20), 
+             "model__batch_size": [128, 256, 512]}, 30),
 }
 
-MAX_GAP = 0.05                      
-
-
-def pick_within_gap(cv_results) -> int:
-    """Best CV RMSE among candidates with gap <= MAX_GAP; if none passes, the smallest gap."""
-    gap = np.asarray(cv_results["mean_train_r2"]) - np.asarray(cv_results["mean_test_r2"])
-    ok = np.flatnonzero(gap <= MAX_GAP)
-    if ok.size == 0:
-        return int(np.argmin(gap))
-    neg_rmse = np.asarray(cv_results["mean_test_rmse"])              # higher is better
-    return int(ok[np.argmax(neg_rmse[ok])])
+MAX_GAP_POINTS = 5.0        # used only for the extra gap-limited view, never to choose the winner
 
 
 def fold_fingerprint(row_ids, folds) -> str:
@@ -120,18 +102,58 @@ def _describe(dist):
     return f"log-uniform {a[0]} to {a[1]}"
 
 
-def _readable(cv_results: dict, n_folds: int) -> pd.DataFrame:
-    """cv_results_ as a table: RMSE/MAE positive, mean/SD/SE from fold_summary for every candidate."""
-    df = pd.DataFrame(cv_results).drop(columns="params")
-    df = df.drop(columns=df.filter(like="std_test").columns)       # sklearn's std is ddof=0
-    for metric in SCORING:
-        cols = [f"split{k}_test_{metric}" for k in range(n_folds)]
-        if metric in ("rmse", "mae"):
-            df[cols] = -df[cols]
-        stats = pd.DataFrame([fold_summary(row) for row in df[cols].to_numpy()])
-        df[f"mean_test_{metric}"] = stats["mean"]
-        df[f"sd_test_{metric}"], df[f"se_test_{metric}"] = stats["sd"], stats["se"]
+def _table(searches, sources, n_folds) -> pd.DataFrame:
+    """One row per candidate, RMSE/MAE positive, mean/SD/SE from fold_summary."""
+    rows = []
+    for search in searches:
+        r = search.cv_results_
+        for i, params in enumerate(r["params"]):
+            row = {"params": json.dumps(params)}
+            for metric in SCORING:
+                sign = 1 if metric == "r2" else -1
+                cv = [float(sign * r[f"split{k}_test_{metric}"][i]) for k in range(n_folds)]
+                train = [float(sign * r[f"split{k}_train_{metric}"][i]) for k in range(n_folds)]
+                s = fold_summary(cv)
+                row.update({f"mean_cv_{metric}": s["mean"], f"sd_cv_{metric}": s["sd"],
+                            f"se_cv_{metric}": s["se"],
+                            f"mean_fold_train_{metric}": float(np.mean(train))})
+                row.update({f"fold{k}_cv_{metric}": v for k, v in enumerate(cv)})
+                row.update({f"fold{k}_train_{metric}": v for k, v in enumerate(train)})
+            row["r2_gap_percentage_points"] = 100 * (row["mean_fold_train_r2"] - row["mean_cv_r2"])
+            row["mean_fit_seconds"] = float(r["mean_fit_time"][i])
+            rows.append(row)
+    df = pd.DataFrame(rows)
+    df.insert(0, "source", sources)
     return df
+
+
+def best_within_gap(table):
+    """Row label of the lowest-RMSE candidate within the gap limit, or None if no candidate passes."""
+    ok = table[table["r2_gap_percentage_points"] <= MAX_GAP_POINTS]
+    return None if ok.empty else ok["mean_cv_rmse"].idxmin()
+
+
+def _record(table, params, i, n_folds) -> dict:
+    """The saved description of candidate i."""
+    row = table.loc[i]
+    best_cv = {}
+    for metric in SCORING:
+        folds = [float(row[f"fold{k}_cv_{metric}"]) for k in range(n_folds)]
+        best_cv[metric] = {"folds": folds, **fold_summary(folds)}
+    return {"source": row["source"], "best_params": params[i], "best_cv": best_cv,
+            "r2_gap_percentage_points": float(row["r2_gap_percentage_points"]),
+            "mean_cv_fit_seconds": float(row["mean_fit_seconds"])}
+
+
+def _write_rankings(out_dir: Path, models) -> None:
+    """The three views over every candidate of every model tuned so far."""
+    every = pd.concat([pd.read_csv(out_dir / f"{m}_cv_results.csv") for m in models],
+                      ignore_index=True)
+    by_rmse = every.sort_values("mean_cv_rmse")
+    by_rmse.to_csv(out_dir / "ranking_by_cv_rmse.csv", index=False)
+    every.sort_values("r2_gap_percentage_points").to_csv(out_dir / "ranking_by_gap.csv", index=False)
+    by_rmse[by_rmse["r2_gap_percentage_points"] <= MAX_GAP_POINTS].to_csv(
+        out_dir / "ranking_gap_limited.csv", index=False)
 
 
 def _dump(path: Path, obj) -> None:
@@ -158,33 +180,43 @@ def tune_model(name, X, y, folds, seed, n_iter=None, out_dir=OUT_DIR, artifact_d
     _check_same_folds(saved, name, fingerprint)                     # before the long search
 
     pipe = build(seed)
-    refit = pick_within_gap if name == "xgboost_v2" else "rmse"
-    search = RandomizedSearchCV(pipe, space, n_iter=n_iter, scoring=SCORING, refit=refit,
-                                cv=folds, random_state=seed, n_jobs=1,
-                                error_score="raise", return_train_score=True).fit(X, y)
-    results, best = _readable(search.cv_results_, len(folds)), search.best_index_
+    common = dict(scoring=SCORING, refit=False, cv=folds, n_jobs=1,
+                  error_score="raise", return_train_score=True)
+    random = RandomizedSearchCV(pipe, space, n_iter=n_iter, random_state=seed, **common).fit(X, y)
+    default = GridSearchCV(pipe, {}, **common).fit(X, y)     # empty grid = the default settings only
 
-    best_cv = {}
-    for metric in SCORING:
-        scores = [float(results.loc[best, f"split{k}_test_{metric}"]) for k in range(len(folds))]
-        best_cv[metric] = {"folds": scores, **fold_summary(scores)}
+    params = [{}, *random.cv_results_["params"]]
+    sources = ["default", *["random"] * len(random.cv_results_["params"])]
+    table = _table([default, random], sources, len(folds))
+    table.insert(0, "model", name)
+    table["fold_fingerprint"] = fingerprint
+
+    best = table["mean_cv_rmse"].idxmin()
+    limited = best_within_gap(table)
+    final = build(seed).set_params(**params[best])
+    start = time.perf_counter()
+    final.fit(X, y)
+    refit_seconds = time.perf_counter() - start
+
     summary = {"optimized_metric": "rmse", "seed": seed,
-               "n_iter_requested": n_iter, "n_candidates": len(results),
+               "n_iter_requested": n_iter, "n_candidates": len(table),
                "n_folds": len(folds), "fold_fingerprint": fingerprint,
                "search_space": {k: _describe(v) for k, v in space.items()},
                "baseline_settings": pipe["model"].get_params(),
-               "best_params": search.best_params_, "best_cv": best_cv,
-              "gap_r2_pts": float(100 * (search.cv_results_["mean_train_r2"][best]
-                                 - search.cv_results_["mean_test_r2"][best])),    
-               "mean_cv_fit_seconds": float(results.loc[best, "mean_fit_time"]),
-               "refit_seconds": float(search.refit_time_)}
+               **_record(table, params, best, len(folds)),
+               "default": _record(table, params, 0, len(folds)),
+               "best_constrained": (None if limited is None
+                                    else _record(table, params, limited, len(folds))),
+               "refit_seconds": refit_seconds}
 
     out_dir.mkdir(parents=True, exist_ok=True)
     artifact_dir.mkdir(parents=True, exist_ok=True)
-    results.to_csv(out_dir / f"{name}_cv_results.csv", index=False)
+    table.to_csv(out_dir / f"{name}_cv_results.csv", index=False)
     _dump(out_dir / f"{name}_best_params.json", summary)           # full record, not just params
-    joblib.dump(search.best_estimator_, artifact_dir / f"{name}_best.joblib")
-    _dump(out_dir / SUMMARY_FILE, {**saved, name: summary})
+    joblib.dump(final, artifact_dir / f"{name}_best.joblib")
+    saved = {**saved, name: summary}
+    _dump(out_dir / SUMMARY_FILE, saved)
+    _write_rankings(out_dir, saved)
     return summary
 
 
@@ -207,7 +239,11 @@ def main(argv=None) -> None:
         s = tune_model(name, X, y, folds, cfg["project"]["random_seed"], args.n_iter)
         rmse = s["best_cv"]["rmse"]
         print(f"{name}: {s['n_candidates']} candidates, CV RMSE {rmse['mean']:.3f} "
-              f"(SD {rmse['sd']:.3f}, SE {rmse['se']:.3f})  {s['best_params']}")
+              f"(SD {rmse['sd']:.3f}, SE {rmse['se']:.3f}), gap {s['r2_gap_percentage_points']:.1f} "
+              f"[{s['source']}]  {s['best_params']}")
+        limited = s["best_constrained"]
+        print(f"  gap <= {MAX_GAP_POINTS:g}: " + ("no eligible candidate" if limited is None else
+              f"CV RMSE {limited['best_cv']['rmse']['mean']:.3f} [{limited['source']}]"))
 
 
 if __name__ == "__main__":

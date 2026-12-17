@@ -55,6 +55,20 @@ def test_mask_follows_validation_row_ids_and_order():
     assert mask.tolist() == [False, True, False]
 
 
+def test_matching_works_without_adr_in_either_frame():
+    train = frame([(0, 100), (4, 50)])
+    val = frame([(5, 90), (0, 95), (4, 80), (7, 80)], ids=[9001, 37, 512, 8])
+    with_adr = matched_mask(train, val)
+    without = matched_mask(train.drop(columns="ADR"), val.drop(columns="ADR"))
+    assert without.equals(with_adr) and without.tolist() == [False, True, True, False]
+
+
+def test_columns_that_are_not_model_inputs_are_ignored():
+    train, val = frame([(0, 100)]), frame([(0, 100)], ids=[100])
+    train["Note"], val["Note"] = "a", "b"                      # not a model input
+    assert matched_mask(train, val).tolist() == [True]
+
+
 def test_ids_are_joint_not_per_frame():
     assert not matched_mask(frame([(1, 100)]), frame([(3, 100)], ids=[100])).any()
 

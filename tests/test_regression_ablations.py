@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -6,98 +7,92 @@ import pytest
 from sklearn.model_selection import KFold
 
 from src.features.feature_lists import select_features
-from src.regression import ablations
-from src.regression.tune import SPECS
+from src.regression import ablations, tune
+from src.regression.models import make_pipeline
 from tests.test_preprocess import fake_bookings
 
 
 @pytest.fixture(scope="module")
-def data():
+def setup(tmp_path_factory):
+    """A small real tuning run on fake data, in the format the ablations read."""
     df = fake_bookings(300)
-    df.loc[::10, "ADR"] = 0.0                                # zero-ADR rows in every part
     X, y = select_features(df.iloc[:240], "regression")
     X_val, y_val = select_features(df.iloc[240:], "regression")
     folds = list(KFold(5, shuffle=True, random_state=0).split(X))
-    return X, y, folds, X_val, y_val
+    root = tmp_path_factory.mktemp("tune")
+    for name in tune.SPECS:
+        tune.tune_model(name, X, y, folds, 42, 2, root / "out", root / "art")
+    return (X, y, folds, X_val, y_val), tune.load_summary(root / "out"), tune.fold_fingerprint(X.index, folds)
 
 
-def _saved(rmse_folds):
-    return {"best_params": {"model__alpha": 1.0}, "fold_fingerprint": "abc",
-            "best_cv": {"rmse": {"folds": list(rmse_folds)}}}
+@pytest.fixture(scope="module")
+def result(setup):
+    data, summary, fp = setup
+    return ablations.year_ablation(summary, data, 42, None, fp)
 
 
-class Spy:
-    """Stands in for a pipeline: records what it is fitted on."""
-    def fit(self, X, y):
-        self.n_fit, self.y_fit = len(X), y.to_numpy()
-        return self
-
-    def predict(self, X):
-        return np.full(len(X), 100.0)
+def test_every_model_with_and_without_the_year(result):
+    df, paired = result
+    assert len(df) == 10 and paired["model"].tolist() == list(tune.SPECS)
+    for name in tune.SPECS:
+        assert sorted(df.loc[df["model"] == name, "year_in_features"]) == [False, True]
+    assert (df["dropped"] == "none").all()                    # nothing else is removed
 
 
-def test_there_are_22_configs():
-    cfgs = ablations.CONFIGS
-    assert len(cfgs) == len(set(cfgs)) == 22
-    assert sorted(c[1:] for c in cfgs if c[0] == "ridge") == [(False, True), (True, True)]
-    for m in ("decision_tree", "random_forest", "xgboost", "xgboost_v2", "mlp"):
-        assert sorted(c[1:] for c in cfgs if c[0] == m) == [
-            (False, False), (False, True), (True, False), (True, True)]
+def test_with_year_reuses_tuning_cv_and_without_is_fresh(setup, result):
+    summary, df = setup[1], result[0]
+    for name, rec in summary.items():
+        w = df[(df["model"] == name) & df["year_in_features"]].iloc[0]
+        assert w["cv_source"] == "tuning"
+        assert [w[f"cv_rmse_fold{k}"] for k in range(5)] == rec["best_cv"]["rmse"]["folds"]
+    assert df.loc[~df["year_in_features"], "cv_source"].eq("fresh").all()
 
 
-@pytest.mark.parametrize("name", list(SPECS))
-def test_dropping_year_changes_only_the_feature_list(name, data):
-    X = data[0]
-    with_year = ablations.make_pipeline(name, {}, 42, True)["prep"].fit(X)
-    without = ablations.make_pipeline(name, {}, 42, False)["prep"].fit(X)
-    a, b = set(with_year.get_feature_names_out()), set(without.get_feature_names_out())
-    assert a - b == {"num__ArrivalDateYear"}
-    assert b <= a
-    assert "ArrivalDateYear" in X.columns                    # the raw column is still there
+def test_without_year_cv_matches_fitting_each_fold_by_hand(setup, result):
+    (X, y, folds, _, _), summary, _ = setup
+    row = result[0].query("model == 'ridge' and not year_in_features").iloc[0]
+    pipe = make_pipeline("ridge", summary["ridge"]["best_params"], 42, keep_year=False)
+    for k, (fit, score) in enumerate(folds):
+        pred = pipe.fit(X.iloc[fit], y.iloc[fit]).predict(X.iloc[score])
+        assert row[f"cv_rmse_fold{k}"] == pytest.approx(np.sqrt(np.mean((pred - y.iloc[score]) ** 2)))
 
 
-def test_zero_rows_leave_only_the_fitting_part(data):
-    X, y = data[0], data[1]
-    spy = Spy()
-    n, m = ablations._fit_score(spy, X.iloc[:200], y.iloc[:200], X.iloc[200:], y.iloc[200:], False)
-    assert n == spy.n_fit == int((y.iloc[:200] != 0).sum()) < 200
-    assert (spy.y_fit != 0).all()
-    assert m["all_n"] == 40 and m["zero_n"] == int((y.iloc[200:] == 0).sum()) > 0   # scoring untouched
-    assert m["zero_mean_pred"] == 100.0
-
-    n_all, _ = ablations._fit_score(Spy(), X.iloc[:200], y.iloc[:200], X.iloc[200:], y.iloc[200:], True)
-    assert n_all == 200
-
-
-def test_run_config_counts_and_identical_scoring_parts(data):
-    X, y, folds, X_val, y_val = data
-    kept = ablations.run_config("ridge", True, True, _saved([0] * 5), 42, data)
-    dropped = ablations.run_config("ridge", False, True, _saved([0] * 5), 42, data)
-    assert json.loads(kept["n_fit_per_fold"]) == [len(f) for f, _ in folds]
-    assert all(d < k for d, k in zip(json.loads(dropped["n_fit_per_fold"]),
-                                     json.loads(kept["n_fit_per_fold"])))
-    assert kept["n_fit_final"] == len(X) and dropped["n_fit_final"] < len(X)
-    for row in (kept, dropped):                             
-        assert row["cv_zero_rows_scored"] == int((y == 0).sum())
-        assert row["val_all_n"] == len(X_val) and row["val_zero_n"] == int((y_val == 0).sum())
-    assert "tuning_rmse_max_abs_diff" in kept and "tuning_rmse_max_abs_diff" not in dropped
+def test_paired_difference_is_without_minus_with(result):
+    df, paired = result
+    for _, p in paired.iterrows():
+        w = df[(df["model"] == p["model"]) & df["year_in_features"]].iloc[0]
+        wo = df[(df["model"] == p["model"]) & ~df["year_in_features"]].iloc[0]
+        d = np.array([wo[f"cv_rmse_fold{k}"] - w[f"cv_rmse_fold{k}"] for k in range(5)])
+        assert p["cv_RMSE_diff_mean"] == pytest.approx(d.mean())
+        assert p["cv_RMSE_diff_sd"] == pytest.approx(d.std(ddof=1))
+        assert p["cv_RMSE_diff_se"] == pytest.approx(d.std(ddof=1) / 5 ** 0.5)
+        assert json.loads(p["cv_rmse_diff_folds"]) == pytest.approx(d.tolist())
+        assert p["folds_worse"] == int((d > 0).sum())
+        assert p["val_RMSE_diff"] == pytest.approx(wo["val_RMSE"] - w["val_RMSE"])
 
 
-def test_matches_the_tuning_record_for_the_baseline_setup(data):
-    first = ablations.run_config("ridge", True, True, _saved([0] * 5), 42, data)
-    folds = [first[f"cv_rmse_fold{k}"] for k in range(5)]
-    again = ablations.run_config("ridge", True, True, _saved(folds), 42, data)
-    assert again["tuning_rmse_max_abs_diff"] == pytest.approx(0, abs=1e-9)
+def _comparison(summary, fp, model="ridge"):
+    return pd.DataFrame([{"kind": "tuned_unrestricted", "model": model, "fold_fingerprint": fp,
+                          "hyperparameters": json.dumps(summary[model]["best_params"], sort_keys=True),
+                          "val_MAE": 1.0, "val_MSE": 4.0, "val_RMSE": 2.0, "val_R2": 0.5}])
 
 
-def test_paired_differences(data):
-    rows = [ablations.run_config("ridge", z, True, _saved([0] * 5), 42, data) for z in (True, False)]
-    df = pd.DataFrame(rows)
-    out = ablations._paired(df, "zero_adr_in_training", ["model", "year_in_features"])
-    assert len(out) == 1
-    with_, without = rows
-    diffs = np.array([without[f"cv_rmse_fold{k}"] - with_[f"cv_rmse_fold{k}"] for k in range(5)])
-    assert out.loc[0, "rmse_diff_mean"] == pytest.approx(diffs.mean())
-    assert out.loc[0, "rmse_diff_se"] == pytest.approx(diffs.std(ddof=1) / 5 ** 0.5)
-    assert json.loads(out.loc[0, "rmse_diff_folds"]) == pytest.approx(diffs.tolist())
-    assert ablations._paired(df, "year_in_features", ["model", "zero_adr_in_training"]).empty
+def test_with_year_validation_is_reused_only_when_everything_matches(setup):
+    data, summary, fp = setup
+    comp = _comparison(summary, fp)
+    assert ablations.saved_val(comp, "ridge", summary["ridge"]["best_params"], fp) == {
+        "MAE": 1.0, "MSE": 4.0, "RMSE": 2.0, "R2": 0.5}
+    assert ablations.saved_val(comp, "ridge", summary["ridge"]["best_params"], "other") is None
+    assert ablations.saved_val(comp, "ridge", {"model__alpha": 123.0}, fp) is None
+    assert ablations.saved_val(comp, "mlp", summary["mlp"]["best_params"], fp) is None
+    assert ablations.saved_val(None, "ridge", summary["ridge"]["best_params"], fp) is None
+    val = ablations.saved_val(comp, "ridge", summary["ridge"]["best_params"], fp)
+    w = ablations.run_config("ridge", summary["ridge"], data, 42, keep_year=True, val=val)
+    wo = ablations.run_config("ridge", summary["ridge"], data, 42, keep_year=False, val=val)
+    assert (w["val_source"], w["val_RMSE"]) == ("compare", 2.0)
+    assert wo["val_source"] == "fresh" and wo["val_RMSE"] != 2.0
+
+
+def test_no_obsolete_zero_adr_or_v2_logic():
+    text = Path("src/regression/ablations.py").read_text(encoding="utf-8")
+    assert "xgboost_v2" not in text and "zero" not in text.lower() and "subgroup" not in text

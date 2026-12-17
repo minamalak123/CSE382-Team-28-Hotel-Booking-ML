@@ -1,97 +1,122 @@
+"""ADR ablations on train CV and validation (the test split is never loaded).
+
+Run:  python -m src.regression.ablations             -> year ablation, all five models
+      python -m src.regression.ablations --features  -> XGBoost feature ablation
+Every run uses the tuned unrestricted params, the same rows, folds and seed; only the
+listed columns change. Results that are identical to earlier runs are reused, not refit.
+"""
+import argparse
 import json
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from src.data.eda import CONFIG_PATH, load_config
 from src.data.split import cv_folds
 from src.features.feature_lists import select_features
+from src.regression.compare import MAIN_FILE, check_summary
 from src.regression.data import load_regression_frames
-from src.regression.evaluate import fold_summary, subgroup_metrics
-from src.regression.tune import SPECS, fold_fingerprint, load_summary
+from src.regression.evaluate import (cv_columns, cv_scores, fold_summary, regression_metrics,
+                                     saved_scores, with_prefix)
+from src.regression.models import BUILDERS, YEAR, make_pipeline, strict_drop
+from src.regression.tune import fold_fingerprint, load_summary
 
 OUT_DIR = Path("outputs/regression/ablations")
-YEAR = "ArrivalDateYear"
-# (model, zero rows kept in training, year kept in features): 2 for ridge + 4 for each tree model = 14
-CONFIGS = [(m, zeros, year) for m in SPECS for zeros in (True, False)
-           for year in ((True,) if m == "ridge" else (True, False))]
-COMPARE = ["cv_all_RMSE_mean", "cv_positive_RMSE_mean", "cv_zero_MAE_mean",
-           "cv_zero_mean_pred_mean", "val_all_RMSE"]
+YEAR_FILE = OUT_DIR / "year_ablation.csv"
+YEAR_PAIRED_FILE = OUT_DIR / "year_ablation_paired.csv"
+FEATURE_FILE = OUT_DIR / "strict_features_ablation.csv"
+
+FEATURE_MODEL = "xgboost"
+FEATURE_CONFIGS = {                                  # config name -> columns left out
+    "standard": set(),
+    "no_special_requests": {"TotalOfSpecialRequests"},
+    "strict": strict_drop(),                         # Country and TotalOfSpecialRequests
+}
 
 
-def make_pipeline(name, params, seed, keep_year):
-    pipe = SPECS[name][0](seed).set_params(**params)
-    if not keep_year:
-        # Columns that no transformer lists are dropped, so this edits only the feature list.
-        # The raw column stays in X (ArrivalDayOfWeek is already built from it).
-        pipe.set_params(prep__transformers=[
-            (n, t, [c for c in cols if c != YEAR]) for n, t, cols in pipe["prep"].transformers])
-    return pipe
+def saved_val(comparison, name, params, fingerprint):
+    """Validation metrics of the same tuned model from compare.py, or None if anything differs."""
+    if comparison is None:
+        return None
+    rows = comparison[(comparison["kind"] == "tuned_unrestricted") & (comparison["model"] == name)]
+    if len(rows) != 1:
+        return None
+    r = rows.iloc[0]
+    if (r["fold_fingerprint"] != fingerprint
+            or json.loads(r["hyperparameters"]) != json.loads(json.dumps(params))):
+        return None
+    return {m: float(r[f"val_{m}"]) for m in ("MAE", "MSE", "RMSE", "R2")}
 
 
-def _flat(metrics) -> dict:
-    return {f"{group}_{k}": v for group, d in metrics.items() for k, v in d.items()}
-
-
-def _fit_score(pipe, X_fit, y_fit, X_score, y_score, keep_zeros):
-    """Zero rows are removed from the fitting part only; the scoring part is never touched."""
-    if not keep_zeros:
-        keep = (y_fit != 0).to_numpy()
-        X_fit, y_fit = X_fit[keep], y_fit[keep]
-    pipe.fit(X_fit, y_fit)                                  # preprocessing is refit here
-    return len(y_fit), _flat(subgroup_metrics(y_score, pipe.predict(X_score)))
-
-
-def run_config(name, zeros, year, saved, seed, data) -> dict:
+def run_config(name, saved, data, seed, drop=(), keep_year=True, val=None) -> dict:
+    """CV and validation for one setup. The unchanged setup reuses the tuning CV (and the
+    validation scores from compare.py when given); any other setup is computed fresh."""
     X, y, folds, X_val, y_val = data
-    params = saved["best_params"]
-    cv, n_fit = [], []
-    for fit, score in folds:
-        n, m = _fit_score(make_pipeline(name, params, seed, year),
-                          X.iloc[fit], y.iloc[fit], X.iloc[score], y.iloc[score], zeros)
-        cv.append(m)
-        n_fit.append(n)
-    cv = pd.DataFrame(cv)
-    n_final, val = _fit_score(make_pipeline(name, params, seed, year), X, y, X_val, y_val, zeros)
-
-    row = {"model": name, "zero_adr_in_training": zeros, "year_in_features": year,
-           "n_train": len(X), "n_val": len(X_val), "n_fit_final": n_final,
-           "n_fit_per_fold": json.dumps(n_fit), "cv_zero_rows_scored": int(cv["zero_n"].sum()),
-           "hyperparameters": json.dumps(params, default=str),
-           "fold_fingerprint": saved["fold_fingerprint"]}
-    for col in cv.columns:
-        if not col.endswith("_n"):
-            row.update({f"cv_{col}_{k}": v for k, v in fold_summary(cv[col]).items()})
-    row.update({f"cv_rmse_fold{k}": v for k, v in enumerate(cv["all_RMSE"])})
-    row.update({f"val_{k}": v for k, v in val.items()})
-    if zeros and year:     
-        tuned = np.asarray(saved["best_cv"]["rmse"]["folds"])
-        row["tuning_rmse_max_abs_diff"] = float(np.abs(cv["all_RMSE"].to_numpy() - tuned).max())
-    return row
+    pipe = make_pipeline(name, saved["best_params"], seed, keep_year=keep_year, drop=drop)
+    unchanged = keep_year and not drop
+    cv = saved_scores(saved) if unchanged else cv_scores(pipe, X, y, folds)
+    reuse_val = unchanged and val is not None
+    if not reuse_val:
+        pipe.fit(X, y)                               # whole training split, then validation
+        val = regression_metrics(y_val, pipe.predict(X_val))
+    return {"model": name, "year_in_features": keep_year,
+            "dropped": ", ".join(sorted(drop)) or "none",
+            "cv_source": "tuning" if unchanged else "fresh",
+            "val_source": "compare" if reuse_val else "fresh",
+            "hyperparameters": json.dumps(saved["best_params"], sort_keys=True, default=str),
+            **cv_columns(cv), **with_prefix("val", val)}
 
 
-def _paired(df, vary, on) -> pd.DataFrame:
-    """Rows that differ only in `vary`. Differences are 'without' minus 'with', so a positive
-    RMSE difference means removing it made the model worse. Descriptive: 5 folds, not a test."""
-    fold_cols = [c for c in df.columns if c.startswith("cv_rmse_fold")]
-    w, wo = df[df[vary]].set_index(on), df[~df[vary]].set_index(on)
+def difference(row, base) -> dict:
+    """row minus base, fold by fold. Positive = `row` has the larger error."""
+    folds = [c for c in row.index if c.startswith("cv_rmse_fold")]
+    d = row[folds].to_numpy(float) - base[folds].to_numpy(float)
+    s = fold_summary(d)
+    return {"cv_RMSE_diff_mean": s["mean"], "cv_RMSE_diff_sd": s["sd"], "cv_RMSE_diff_se": s["se"],
+            "cv_rmse_diff_folds": json.dumps(d.tolist()), "folds_worse": int((d > 0).sum()),
+            **{f"val_{m}_diff": row[f"val_{m}"] - base[f"val_{m}"] for m in ("RMSE", "MAE", "R2")}}
+
+
+def year_ablation(summary, data, seed, comparison=None, fingerprint=None):
+    """Every model with and without ArrivalDateYear; returns (all rows, paired table)."""
     rows = []
-    for key in w.index.intersection(wo.index):
-        a, b = w.loc[key], wo.loc[key]
-        d = b[fold_cols].to_numpy(float) - a[fold_cols].to_numpy(float)
-        s = fold_summary(d)
-        rec = dict(zip(on, key))
-        for m in COMPARE:
-            rec[f"{m}_with"], rec[f"{m}_without"] = a[m], b[m]
-        rec.update({"rmse_diff_mean": s["mean"], "rmse_diff_sd": s["sd"], "rmse_diff_se": s["se"],
-                    "rmse_diff_folds": json.dumps(d.tolist()),
-                    "fold_fingerprint": a["fold_fingerprint"]})
-        rows.append(rec)
-    return pd.DataFrame(rows)
+    for name in BUILDERS:
+        val = saved_val(comparison, name, summary[name]["best_params"], fingerprint)
+        for keep in (True, False):
+            rows.append(run_config(name, summary[name], data, seed, keep_year=keep,
+                                   val=val if keep else None))
+            r = rows[-1]
+            print(f"{name:14s} year={keep!s:5s} CV RMSE {r['cv_RMSE_mean']:.3f} "
+                  f"(SE {r['cv_RMSE_se']:.3f})  val RMSE {r['val_RMSE']:.3f}")
+    df = pd.DataFrame(rows)
+    paired = []
+    for name in BUILDERS:
+        w = df[(df["model"] == name) & df["year_in_features"]].iloc[0]
+        wo = df[(df["model"] == name) & ~df["year_in_features"]].iloc[0]
+        paired.append({"model": name, "cv_RMSE_with": w["cv_RMSE_mean"],
+                       "cv_RMSE_without": wo["cv_RMSE_mean"], "val_RMSE_with": w["val_RMSE"],
+                       "val_RMSE_without": wo["val_RMSE"], **difference(wo, w)})
+    return df, pd.DataFrame(paired)
 
 
-def main() -> None:
+def feature_ablation(X, y, folds, X_val, y_val, saved, seed, val=None) -> pd.DataFrame:
+    """XGBoost with the standard, no-special-requests and strict feature sets (year kept)."""
+    data = (X, y, folds, X_val, y_val)
+    rows = [{"config": config, **run_config(FEATURE_MODEL, saved, data, seed, drop=drop,
+                                            val=val if not drop else None)}
+            for config, drop in FEATURE_CONFIGS.items()]
+    df = pd.DataFrame(rows)
+    base = df.iloc[0]
+    diffs = pd.DataFrame([difference(row, base) for _, row in df.iterrows()])
+    return pd.concat([df, diffs], axis=1)
+
+
+def main(argv=None) -> None:
+    p = argparse.ArgumentParser(description="ADR ablation experiments")
+    p.add_argument("--features", action="store_true",
+                   help="run the XGBoost feature ablation instead of the year ablation")
+    args = p.parse_args(argv)
+
     cfg = load_config(CONFIG_PATH)
     seed = cfg["project"]["random_seed"]
     train, val = load_regression_frames(cfg)                # test is never loaded here
@@ -99,31 +124,32 @@ def main() -> None:
     X_val, y_val = select_features(val, "regression")
     folds = cv_folds(train, cfg)
     fingerprint = fold_fingerprint(X.index, folds)
-
     summary = load_summary()
-    for m in SPECS:
-        if m not in summary:
-            raise SystemExit(f"no tuning result for {m}: run python -m src.regression.tune first")
-        if summary[m]["fold_fingerprint"] != fingerprint:
-            raise ValueError(f"{m}: tuning used different folds or rows; re-run tune.py")
-
+    check_summary(summary, fingerprint)
+    comparison = pd.read_csv(MAIN_FILE) if MAIN_FILE.exists() else None
     data = (X, y, folds, X_val, y_val)
-    rows = []
-    for name, zeros, year in CONFIGS:
-        rows.append(run_config(name, zeros, year, summary[name], seed, data))
-        r = rows[-1]
-        print(f"{name:14s} zeros={zeros!s:5s} year={year!s:5s} "
-              f"CV RMSE {r['cv_all_RMSE_mean']:.3f} (SE {r['cv_all_RMSE_se']:.3f})  "
-              f"val RMSE {r['val_all_RMSE']:.3f}")
-
-    df = pd.DataFrame(rows)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    df.to_csv(OUT_DIR / "indirect_leakage_ablation.csv", index=False)
-    _paired(df, "zero_adr_in_training", ["model", "year_in_features"]).to_csv(
-        OUT_DIR / "adr_zero_ablation.csv", index=False)
-    _paired(df, "year_in_features", ["model", "zero_adr_in_training"]).to_csv(
-        OUT_DIR / "ablation_year_paired.csv", index=False)
-    print(f"Saved 3 CSVs to {OUT_DIR}/")
+    pd.set_option("display.width", 200)
+
+    if args.features:
+        saved = summary[FEATURE_MODEL]
+        df = feature_ablation(*data, saved, seed,
+                              saved_val(comparison, FEATURE_MODEL, saved["best_params"], fingerprint))
+        df["fold_fingerprint"] = fingerprint
+        df.to_csv(FEATURE_FILE, index=False)
+        print(df[["config", "dropped", "cv_RMSE_mean", "cv_RMSE_diff_mean", "cv_RMSE_diff_se",
+                  "val_RMSE", "val_RMSE_diff"]].round(3).to_string(index=False))
+        print(f"Saved {FEATURE_FILE}")
+        return
+
+    df, paired = year_ablation(summary, data, seed, comparison, fingerprint)
+    df["fold_fingerprint"] = paired["fold_fingerprint"] = fingerprint
+    df.to_csv(YEAR_FILE, index=False)
+    paired.to_csv(YEAR_PAIRED_FILE, index=False)
+    print(paired[["model", "cv_RMSE_with", "cv_RMSE_without", "cv_RMSE_diff_mean",
+                  "cv_RMSE_diff_se", "folds_worse", "val_RMSE_with", "val_RMSE_without",
+                  "val_RMSE_diff"]].round(3).to_string(index=False))
+    print(f"Saved {YEAR_FILE} and {YEAR_PAIRED_FILE}")
 
 
 if __name__ == "__main__":
