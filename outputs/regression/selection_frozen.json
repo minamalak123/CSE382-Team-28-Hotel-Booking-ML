@@ -1,0 +1,33 @@
+{
+  "selected_model": "xgboost",
+  "best_params": {
+    "model__colsample_bytree": 0.746258846909432,
+    "model__gamma": 3.90485975596089,
+    "model__learning_rate": 0.1167211008595864,
+    "model__max_bin": 178,
+    "model__max_depth": 6,
+    "model__min_child_weight": 1.11848955516645,
+    "model__n_estimators": 1172,
+    "model__reg_alpha": 50.0,
+    "model__reg_lambda": 0.33988503110784557,
+    "model__subsample": 0.9702292921764571,
+    "prep__cat__onehot__min_frequency": 0.005
+  },
+  "setup": {
+    "feature_set": "standard",
+    "year_in_features": true
+  },
+  "rule": "one-standard-error rule on mean CV RMSE over the unrestricted tuned models: keep every model within one SE of the lowest mean, then take the lowest mean CV fit time. No gap filter; validation and test scores are not used.",
+  "one_se_cutoff": 14.769158462693392,
+  "models_within_one_se": [
+    "xgboost"
+  ],
+  "cv_RMSE_mean": 14.355932276021235,
+  "cv_RMSE_se": 0.413226186672156,
+  "cv_MAE_mean": 8.758044384957504,
+  "cv_R2_mean": 0.852749828718526,
+  "r2_gap_percentage_points": 11.656685933975709,
+  "fold_fingerprint": "c68432c973877d61",
+  "n_train_rows": 46867,
+  "frozen_at": "2026-12-17T23:50:24+00:00"
+}
