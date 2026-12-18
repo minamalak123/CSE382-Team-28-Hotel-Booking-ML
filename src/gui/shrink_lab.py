@@ -25,15 +25,48 @@ def variance_chart(v: pd.DataFrame, target: float = 0.95) -> tuple[alt.Chart, in
     return (line + rule + pick).properties(height=280), k
 
 
-def feature_bars(df: pd.DataFrame, metric: str, title: str) -> alt.Chart:
+def feature_bars(df: pd.DataFrame, metric: str, title: str, colours: alt.Scale = FEATURE_COLOURS) -> alt.Chart:
     """Dot plot (not bars from zero) so small differences between feature sets are visible."""
     d = df.copy()
     d["model"] = d["model"].map(data.nice)
     return alt.Chart(d).mark_circle(size=200, opacity=1).encode(
         y=alt.Y("model:N", title=None), x=alt.X(f"{metric}:Q", title=title, scale=alt.Scale(zero=False)),
-        color=alt.Color("features:N", scale=FEATURE_COLOURS, legend=alt.Legend(orient="top", title="inputs")),
+        color=alt.Color("features:N", scale=colours, legend=alt.Legend(orient="top", title="inputs")),
         tooltip=["model", "features", "n_model_inputs", alt.Tooltip(f"{metric}:Q", format=".4f")]
     ).properties(height=50 * d["model"].nunique() + 40)
+
+
+def regression() -> None:
+    """Regression uses its own PCA run on paid bookings (ADR > 0), the data the final regression work uses."""
+    v = data.csv("regression/pca/pca_variance.csv")
+    comp = data.csv("regression/pca/pca_comparison.csv")
+    if v is None or comp is None:
+        st.info("Run `python -m src.regression.pca` to create the regression PCA tables.")
+        return
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        st.markdown("##### Cumulative explained variance · regression inputs (paid bookings)")
+        chart, k = variance_chart(v)
+        show_chart(chart)
+    kept = float(v.loc[v["component"] == k, "cumulative"].iloc[0])
+    with right:
+        card("Components kept", f"{k} of {len(v)}", f"{kept:.2%} of the variance (target 95%)", tone="mid")
+        st.markdown("")
+        note("Rule: keep the smallest number of components that explains at least 95% of the variance "
+             "of the prepared (encoded and scaled) inputs. PCA is fitted inside each pipeline on training "
+             "rows only. Scores use paid bookings only (ADR above 0).")
+    st.markdown("##### With vs without PCA · validation RMSE (€)")
+    show_chart(feature_bars(comp, "val_RMSE", "validation RMSE in € (lower is better)",
+                            alt.Scale(domain=["none", "pca"], range=[TEAL, SAND])))
+    note("PCA made every regression model worse, so we did not use it.", "seal")
+    table(comp.round(4))
+    figure("outputs/regression/pca/pca_variance.png", "Saved figure (paid bookings)")
+    with st.expander("Older shared experiment, includes free nights"):
+        old = data.csv("dimred/dimred_comparison_regression.csv")
+        if old is not None:
+            st.caption("Run by src.evaluation.dimred_experiment on all bookings, ADR = 0 included. "
+                       "Not comparable with the Price arena scores.")
+            table(old.round(4))
 
 
 def render() -> None:
@@ -42,6 +75,9 @@ def render() -> None:
                   "Original vs PCA vs LDA", "Fitted inside the pipeline"])
     task = st.segmented_control("Feature space", ["classification", "regression", "clustering"],
                                 default="classification", key="dimred_task") or "classification"
+    if task == "regression":
+        regression()
+        return
     v = data.csv(f"dimred/pca_variance_{task}.csv")
     comp = data.csv(f"dimred/dimred_comparison_{task}.csv")
     if v is None:
@@ -70,9 +106,6 @@ def render() -> None:
                        f"{lr.loc['none','val_f1']:.3f}; PCA {int(lr.loc['pca','n_model_inputs'])} → "
                        f"{lr.loc['pca','val_f1']:.3f}; LDA {int(lr.loc['lda','n_model_inputs'])} → "
                        f"{lr.loc['lda','val_f1']:.3f}.")
-    elif task == "regression":
-        st.markdown("##### With vs without PCA · validation R²")
-        show_chart(feature_bars(comp, "val_R2", "validation R² (higher is better)"))
     else:
         st.markdown("##### Clustering in the full space vs PCA spaces")
         note("Clustering is scored in its own space and in the full space (silhouette_full) so the "

@@ -47,10 +47,14 @@ def regression() -> None:
                      "train-CV R² gap (pts)": round(r["r2_gap_percentage_points"], 2),
                      "gap-limited CV RMSE": round(lim["best_cv"]["rmse"]["mean"], 3) if lim else None,
                      "gap-limited gap (pts)": round(lim["r2_gap_percentage_points"], 2) if lim else None,
+                     "fit seconds per CV fold (best)": (round(r["mean_cv_fit_seconds"], 2)
+                                                        if "mean_cv_fit_seconds" in r else None),
                      "best settings": short(r["best_params"])})
     table(pd.DataFrame(rows))
     st.caption("Gap = train R² minus CV R², in percentage points (how much a model overfits). The gap-limited "
-               "columns keep the best configuration of the same search whose gap is at most 5 points.")
+               "columns keep the best configuration of the same search whose gap is at most 5 points. "
+               "Total search time was not recorded for regression; the table shows the saved mean fit time "
+               "per CV fold of the best configuration.")
     pick = st.selectbox("Search space of", [m for m in REG_MODELS if m in summ], format_func=data.nice,
                         key="eng_reg")
     table(space_table(summ[pick]["search_space"]))

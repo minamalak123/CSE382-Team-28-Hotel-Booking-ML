@@ -47,6 +47,27 @@ def gap_chart(summ: dict, limit: float) -> alt.Chart:
     return (bars + rule).properties(height=60 * d["model"].nunique() + 30)
 
 
+def future_year() -> None:
+    """Temporal stress test: fit on 2015-2016 of the training split, score its 2017 bookings."""
+    d = data.csv("regression/ablations/temporal_year_stress.csv")
+    if d is None:
+        return
+    d = d[d["year_in_features"].astype(str) == "True"]
+    if d.empty:
+        return
+    st.markdown("##### Can it predict a future year?")
+    naive = float(d["naive_RMSE"].iloc[0])
+    view = pd.DataFrame({"model": d["model"].map(data.nice), "CV RMSE": d["random_cv_RMSE"],
+                         "2017 RMSE": d["RMSE"], "2017 bias (€)": d["bias"]}).round(2)
+    table(view)
+    worse = [data.nice(m) for m, r in zip(d["model"], d["RMSE"]) if r >= naive]
+    beat = ("every model beats it" if not worse
+            else f"{', '.join(worse)} {'does' if len(worse) == 1 else 'do'} worse than it")
+    st.caption(f"The models were trained on 2015-2016 bookings and scored on 2017 bookings, all from the training "
+               f"split. Their settings were tuned on data that included 2017. Always guessing the old average "
+               f"gives an RMSE of {naive:.2f}; {beat}. A negative bias means 2017 prices are under-predicted.")
+
+
 METRICS = {"RMSE": ("cv_RMSE_mean", True), "MAE": ("cv_MAE_mean", True), "R²": ("cv_R2_mean", False)}
 
 
@@ -64,6 +85,10 @@ def render() -> None:
         st.info("Run `python -m src.regression.compare` to create the comparison table.")
         return
     chosen = frozen["selected_model"] if frozen else None
+    integ = data.csv("regression/diagnostics/split_integrity.csv")
+    if integ is not None:
+        note(f"Scores use paid bookings only (ADR above 0). {int(integ['zero_adr_rows_removed'].sum()):,} "
+             "free-night bookings were removed after the split.")
 
     c = st.columns(4)
     if frozen:
@@ -78,7 +103,7 @@ def render() -> None:
         if len(row):
             r = row.iloc[0]
             with c[3]:
-                card("Final test (opened once)", f"€{r['test_RMSE']:.2f}",
+                card("Final test", f"€{r['test_RMSE']:.2f}",
                      f"RMSE · MAE €{r['test_MAE']:.2f} · R² {r['test_R2']:.3f}", tone="mid")
 
     if frozen and gap:
@@ -124,7 +149,8 @@ def render() -> None:
     view["model"] = view["model"].map(data.nice)
     table(view.round(3))
 
-    st.markdown("##### Final test set · every model, scored once on unseen bookings")
+    st.markdown("##### Final test set · every model, on unseen bookings")
+    st.caption("Each track was scored once on the test set. Test scores were never used to choose a model.")
     which = "Main choice"
     if gap_test is not None:
         which = st.segmented_control("Test results of", ["Main choice", "Gap-limited choice"],
@@ -137,6 +163,8 @@ def render() -> None:
         table(t.round(3), highlight="selected")
     else:
         note("Not run yet: <code>python -m src.regression.final_eval</code> (after the freeze).", "seal")
+
+    future_year()
 
     with st.expander("Ablations: does the arrival year help? are the uncertain columns needed?"):
         for f, title in (("regression/ablations/year_ablation.csv", "With vs without ArrivalDateYear"),

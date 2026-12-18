@@ -74,7 +74,8 @@ def render() -> None:
             st.markdown(f'<div style="display:flex;border-radius:10px;overflow:hidden;margin:4px 0 12px">{parts}</div>',
                         unsafe_allow_html=True)
             note("Stratified by IsCanceled (same cancel rate in every part). Models are tuned with "
-                 "5-fold cross-validation on <b>train</b>; the <b>test</b> set is opened once, for the final scores.",
+                 "5-fold cross-validation on <b>train</b>. Each track was scored once on the <b>test</b> set. "
+                 "Test scores were never used to choose a model.",
                  "seal")
         st.markdown("##### Pipeline (fit on train only)")
         steps = pd.DataFrame({

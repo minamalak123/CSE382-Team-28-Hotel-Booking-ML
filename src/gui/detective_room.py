@@ -46,8 +46,13 @@ def timeline() -> None:
     stage_cols = {i: [] for i in range(len(STAGES))}
     for col, (tier, _) in COLUMN_DECISIONS.items():
         if tier in ("leak", "uncertain") or col in LATER:
-            stage_cols[LATER.get(col, 0)].append(col)
-    stage_cols[0] = ["LeadTime", "DepositType", "MarketSegment", "ADR", "Agent", "... 22 safe columns"]
+            stage_cols[LATER.get(col, 0)].append(f"{col} (uncertain)" if tier == "uncertain" else col)
+    audit = data.csv("features/column_audit.csv")
+    tiers = audit.set_index("column")["tier"] if audit is not None else pd.Series(
+        {c: t for c, (t, _) in COLUMN_DECISIONS.items()})
+    n_safe = int((tiers == "safe").sum())
+    stage_cols[0] = ["LeadTime", "DepositType", "MarketSegment", "Agent", f"... {n_safe} safe columns",
+                     "ADR (target for regression; input for classification and clustering)"]
     stage_cols[1] = ["all three models run here"]
     colour = {0: SAGE, 1: TEAL, 2: SAND, 3: CORAL, 4: CORAL}
     verdict = {0: "safe", 1: "prediction point", 2: "uncertain / leak", 3: "leak", 4: "leak / answer"}
@@ -111,7 +116,8 @@ def render() -> None:
                          "inputs": len(fl["numeric"]) + len(fl["categorical"])})
         table(pd.DataFrame(rows))
         note("Separation: split first (test locked) → every encoder, scaler, PCA / LDA is fitted inside the "
-             "pipeline on training folds → tuning uses CV on train → the chosen model is frozen → test is scored once.",
+             "pipeline on training folds → tuning uses CV on train → the chosen model is frozen → each track was "
+             "scored once on the test set. Test scores were never used to choose a model.",
              "seal")
     with st.expander("Prediction point report"):
         st.markdown(data.text("reports/PredictionPoint.md") or "reports/PredictionPoint.md not found")

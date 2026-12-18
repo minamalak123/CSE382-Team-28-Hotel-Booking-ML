@@ -875,34 +875,28 @@ The exact types are shown in the validation output.
 
 # 24. Missing Values
 
-The dataset has only:
-
-```text
-28 rows containing missing values
-```
+Only 28 rows have an empty cell (Children 4, Country 24). But `Agent` and `Company` store "none" as the text `NULL`, which also counts as missing. Counting it, 79,283 of 79,330 rows have at least one missing value.
 
 Missing values:
 
-| Column   | Missing |
-| -------- | ------: |
-| Children |       4 |
-| Country  |      24 |
+| Column   | Missing (full dataset) | Share (full) | Share (train) |
+| -------- | ---------------------: | -----------: | ------------: |
+| Children |                      4 |        0.01% |    1 row      |
+| Country  |                     24 |        0.03% |    1 row      |
+| Agent    |       8,131 (`NULL`) |       10.25% |        10.19% |
+| Company  |      75,641 (`NULL`) |       95.35% |        95.24% |
 
-Everything else:
-
-```text
-0 missing
-```
+All other columns: 0 missing.
 
 
 
 ### Important conclusion
 
-The dataset is **not heavily affected by missing values**.
+Children and Country have very few missing values (28 rows in total).
 
-28 / 79,330 rows is extremely small relative to the full dataset.
+`Company` is almost entirely missing (95.24% in train), so it is dropped and replaced by a `HasCompany` flag. A missing `Agent` (10.19% in train) means the booking was made directly, recorded by the `HasAgent` flag.
 
-However, we still need a documented strategy.
+We still need a documented strategy.
 
 Possible options:
 
@@ -1367,7 +1361,7 @@ Our current validation gives us the following picture:
 | Area                                | Result                      |
 | ----------------------------------- | --------------------------- |
 | Dataset size                        | 79,330 × 31                 |
-| Missing values                      | 28 rows                     |
+| Missing values                      | 28 rows with empty cells; `NULL` text in Agent (10.25%) and Company (95.35%) |
 | Duplicate rows                      | 25,902 exact duplicate rows |
 | Invalid `IsCanceled`                | 0                           |
 | Invalid/non-finite ADR              | 0                           |
@@ -1891,10 +1885,10 @@ The dataset looks good.
 
 ### Missing data
 
-Very small amount:
-
 ```text
-28 rows
+28 rows with empty cells (Children 4, Country 24)
+Agent:   8,131 NULL (10.25%; 10.19% in train)
+Company: 75,641 NULL (95.35%; 95.24% in train)
 ```
 
 ### Numerical validity
@@ -2080,7 +2074,7 @@ If someone on the team asks:
 
 The answer should be:
 
-> We have a 79,330-row, 31-column hotel-booking dataset. Each row represents a booking record containing arrival information, stay duration, guest information, booking channel information, customer history, room information, deposit information, price information, and the final reservation outcome. We have validated the structure, targets, numerical constraints, dates, and cancellation consistency. The dataset has only 28 rows with missing values, but it contains 25,902 exact duplicate rows, 1,208 zero-ADR records, two ADR values above 500, and some bookings with zero adults or zero nights that require investigation. Before modeling, we need to complete EDA and make explicit decisions about duplicates, unusual records, missing values, feature engineering, preprocessing, and target leakage.
+> We have a 79,330-row, 31-column hotel-booking dataset. Each row represents a booking record containing arrival information, stay duration, guest information, booking channel information, customer history, room information, deposit information, price information, and the final reservation outcome. We have validated the structure, targets, numerical constraints, dates, and cancellation consistency. The dataset has 28 rows with empty cells (Children, Country), and the text `NULL` marks missing values in Agent (10.25%) and Company (95.35%). It also contains 25,902 exact duplicate rows, 1,208 zero-ADR records, two ADR values above 500, and some bookings with zero adults or zero nights that require investigation. Before modeling, we need to complete EDA and make explicit decisions about duplicates, unusual records, missing values, feature engineering, preprocessing, and target leakage.
 
 ---
 
@@ -2213,7 +2207,7 @@ And the biggest things currently requiring team decisions are:
 2. What zero ADR actually represents
 3. How to handle the extreme ADR values
 4. What the zero-adult / zero-night bookings represent
-5. How to handle the 28 missing values
+5. How to handle the missing values (28 empty cells, plus `NULL` in Agent and Company)
 6. Which columns create target leakage
 7. Which information would realistically be available when making each prediction
 ```

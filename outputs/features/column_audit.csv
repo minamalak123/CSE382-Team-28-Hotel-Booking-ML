@@ -2,13 +2,13 @@ column,tier,reason,regression,classification,clustering
 IsCanceled,target,"Classification target. Happens after confirmation, so it is excluded from regression features; used only to profile clusters.",-,target,-
 ADR,target,"Regression target. The agreed nightly price is known at confirmation, so it is a valid feature for classification and clustering.",target,yes,yes
 LeadTime,safe,"Days between booking entry and arrival, fixed at booking.",yes,yes,yes
-ArrivalDateYear,safe,"Known. Used for ADR only (price trend 86.1->103.8->116.9 by year); no cancel signal and only partial years, so not used elsewhere.",yes,-,-
+ArrivalDateYear,safe,"Known. Used for ADR only (price trend 88.5->105.4->119.2 by year, paid bookings in train); no cancel signal and only partial years, so not used elsewhere.",yes,-,-
 ArrivalDateMonth,safe,"Planned arrival month, known.",yes,yes,-
 ArrivalDateDayOfMonth,safe,"Planned arrival day, known.",yes,yes,-
 StaysInWeekendNights,safe,"Planned stay length, known.",yes,yes,-
 StaysInWeekNights,safe,"Planned stay length, known.",yes,yes,-
 Adults,safe,"Party size, known.",yes,yes,-
-Children,safe,"Party size, known (3 missing -> impute 0).",yes,yes,-
+Children,safe,"Party size, known (1 missing in train -> impute 0).",yes,yes,-
 Babies,safe,"Party size, known.",yes,yes,-
 Meal,safe,Board type chosen at booking.,yes,yes,-
 MarketSegment,safe,"Sales segment, known.",yes,yes,yes

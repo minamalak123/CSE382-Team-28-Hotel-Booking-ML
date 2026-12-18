@@ -34,14 +34,14 @@ COLUMN_DECISIONS: dict[str, tuple[str, str]] = {
     "ADR": ("target", "Regression target. The agreed nightly price is known at confirmation, "
                       "so it is a valid feature for classification and clustering."),
     "LeadTime": ("safe", "Days between booking entry and arrival, fixed at booking."),
-    "ArrivalDateYear": ("safe", "Known. Used for ADR only (price trend 86.1->103.8->116.9 by year); "
+    "ArrivalDateYear": ("safe", "Known. Used for ADR only (price trend 88.5->105.4->119.2 by year, paid bookings in train); "
                                 "no cancel signal and only partial years, so not used elsewhere."),
     "ArrivalDateMonth": ("safe", "Planned arrival month, known."),
     "ArrivalDateDayOfMonth": ("safe", "Planned arrival day, known."),
     "StaysInWeekendNights": ("safe", "Planned stay length, known."),
     "StaysInWeekNights": ("safe", "Planned stay length, known."),
     "Adults": ("safe", "Party size, known."),
-    "Children": ("safe", "Party size, known (3 missing -> impute 0)."),
+    "Children": ("safe", "Party size, known (1 missing in train -> impute 0)."),
     "Babies": ("safe", "Party size, known."),
     "Meal": ("safe", "Board type chosen at booking."),
     "MarketSegment": ("safe", "Sales segment, known."),
