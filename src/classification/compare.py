@@ -1,7 +1,7 @@
 """
 compare.py - One comparison table of every classification model, baseline vs tuned.
 
-Reads the per-model result rows written by the shared runners (agreements v2):
+Reads the per-model result rows written by the shared runners (agreements v3):
   outputs/classification/baseline/<NAME>_results.csv   (config = baseline)
   outputs/classification/tuning/<NAME>_results.csv     (config = tuned)
 and writes:
@@ -11,14 +11,20 @@ and writes:
 Only CV (train folds) and validation numbers are used. A results file that holds
 any test_ column is rejected, so this script can never report test scores.
 
+Models come from the registry (models/__init__.py). Their role comes from the frozen selection
+(final/selection_frozen.json, "models_compared"): models that were compared are "selection", any
+other registered model is "bonus" (shown but never eligible). Without a frozen selection, every
+model counts as "selection".
+
 Run from the project root:
   python -m src.classification.compare             (all 4 models x 2 configs required)
   python -m src.classification.compare --partial   (whatever results exist so far)
 
-Complexity (m models, c = 2 configs, k = 6 metrics):
+Complexity (m registered models, c = 2 configs, k = 6 metrics):
   Time O(m · c · k), Space O(m · c · k). The inputs are a handful of one-row files.
 """
 import argparse
+import json
 from pathlib import Path
 
 import matplotlib
@@ -28,8 +34,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from src.classification.models import MODEL_MODULES
+
 RESULTS_DIR = Path("outputs/classification")
-MODEL_ORDER = ("logistic_regression", "xgboost", "random_forest", "knn")
 CONFIG_FOLDERS = {"baseline": "baseline", "tuned": "tuning"}
 METRICS = ("accuracy", "precision", "recall", "f1", "roc_auc", "pr_auc")
 TRIVIAL_F1 = 0.5895  # always predicting "canceled" on validation (report section 1.2)
@@ -62,10 +69,30 @@ def read_result(path: Path, config: str) -> pd.DataFrame:
     return df
 
 
-def collect_results(results_dir: Path, partial: bool = False) -> pd.DataFrame:
-    """Stack every (model, config) results file in a fixed order."""
+def read_selection(results_dir: Path) -> dict | None:
+    """The frozen selection record, or None if no model has been selected yet."""
+    path = results_dir / "final" / "selection_frozen.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def model_roles(names: list[str], selection: dict | None) -> dict[str, str]:
+    """'selection' for the models the frozen selection compared, 'bonus' for the rest."""
+    if not selection or "models_compared" not in selection:
+        return {n: "selection" for n in names}
+    compared = set(selection["models_compared"])
+    return {n: "selection" if n in compared else "bonus" for n in names}
+
+
+def model_order(roles: dict[str, str]) -> list[str]:
+    """Selection models first (registry order), then bonus models."""
+    return ([n for n, r in roles.items() if r == "selection"]
+            + [n for n, r in roles.items() if r == "bonus"])
+
+
+def collect_results(results_dir: Path, names: list[str], partial: bool = False) -> pd.DataFrame:
+    """Stack every (model, config) results file in the given model order."""
     rows, missing = [], []
-    for model in MODEL_ORDER:
+    for model in names:
         for config, folder in CONFIG_FOLDERS.items():
             path = results_dir / folder / f"{model}_results.csv"
             if path.exists():
@@ -92,7 +119,7 @@ def add_gains(table: pd.DataFrame) -> pd.DataFrame:
 
 def order_columns(table: pd.DataFrame) -> pd.DataFrame:
     """Identity first, then validation, CV mean, CV SD, time, gains."""
-    first = ["model", "config", "feature_set"]
+    first = ["model", "role", "config", "feature_set"]
     val = [f"val_{m}" for m in METRICS]
     cv = [c for m in METRICS for c in (f"cv_{m}_mean", f"cv_{m}_sd")]
     last = ["fit_seconds", "val_f1_gain", "cv_f1_mean_gain"]
@@ -102,7 +129,7 @@ def order_columns(table: pd.DataFrame) -> pd.DataFrame:
 
 def printable(table: pd.DataFrame) -> pd.DataFrame:
     """Compact view for the console: CV as 'mean ± sd', validation as plain numbers."""
-    view = table[["model", "config"]].copy()
+    view = table[["model", "role", "config"]].copy()
     for m in ("f1", "roc_auc", "pr_auc"):
         view[f"cv_{m}"] = [f"{a:.4f} ± {b:.4f}" for a, b in
                            zip(table[f"cv_{m}_mean"], table[f"cv_{m}_sd"])]
@@ -111,12 +138,21 @@ def printable(table: pd.DataFrame) -> pd.DataFrame:
     return view
 
 
-def plot_f1(table: pd.DataFrame, path: Path) -> Path:
+def tick_label(model: str, role: str, selected: str | None) -> str:
+    """Model name on the x axis, marked when it is the selected or a bonus model."""
+    label = model.replace("_", " ")
+    if model == selected:
+        return label + "\n(selected)"
+    return label + "\n(bonus)" if role == "bonus" else label
+
+
+def plot_f1(table: pd.DataFrame, path: Path, selected: str | None = None) -> Path:
     """Grouped bars: CV F1 mean ± SD per model and config, diamonds = validation F1."""
-    models = [m for m in MODEL_ORDER if m in set(table["model"])]
+    models = list(dict.fromkeys(table["model"]))
+    roles = dict(zip(table["model"], table["role"]))
     x = np.arange(len(models))
     width = 0.36
-    fig, ax = plt.subplots(figsize=(7.5, 4.4))
+    fig, ax = plt.subplots(figsize=(8.5, 4.6))
     for i, config in enumerate(CONFIG_FOLDERS):
         part = table[table["config"] == config].set_index("model").reindex(models)
         pos = x + (i - 0.5) * (width + 0.02)
@@ -135,7 +171,10 @@ def plot_f1(table: pd.DataFrame, path: Path) -> Path:
                label=f"always 'canceled' = {TRIVIAL_F1:.3f}")
     ax.set(ylim=(0, 1), ylabel="F1 of class 1 (canceled)",
            title="Baseline vs tuned F1 (bars: 5-fold CV on train, diamonds: validation)")
-    ax.set_xticks(x, [m.replace("_", " ") for m in models])
+    ax.set_xticks(x, [tick_label(m, roles[m], selected) for m in models])
+    for tick, m in zip(ax.get_xticklabels(), models):
+        if m == selected:
+            tick.set_fontweight("bold")
     ax.yaxis.grid(True, color=GRID, lw=0.8, zorder=0)
     ax.spines[["top", "right"]].set_visible(False)
     handles, labels = ax.get_legend_handles_labels()
@@ -151,11 +190,15 @@ def plot_f1(table: pd.DataFrame, path: Path) -> Path:
 
 def run(results_dir: Path = RESULTS_DIR, partial: bool = False) -> pd.DataFrame:
     """Build the comparison table, save it as CSV and save the F1 chart."""
-    table = order_columns(add_gains(collect_results(results_dir, partial))).round(4)
+    selection = read_selection(results_dir)
+    roles = model_roles(list(MODEL_MODULES), selection)
+    table = collect_results(results_dir, model_order(roles), partial)
+    table.insert(1, "role", table["model"].map(roles))
+    table = order_columns(add_gains(table)).round(4)
     out_dir = results_dir / "compare"
     out_dir.mkdir(parents=True, exist_ok=True)
     table.to_csv(out_dir / "model_comparison.csv", index=False)
-    plot_f1(table, out_dir / "f1_baseline_vs_tuned.png")
+    plot_f1(table, out_dir / "f1_baseline_vs_tuned.png", selection["model"] if selection else None)
     return table
 
 
