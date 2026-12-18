@@ -1,2 +1,2 @@
-algorithm,config,params,silhouette,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,fit_seconds
-kmeans,tuned,"init=k-means++, n_clusters=5, n_init=3",0.2097,1.3866,1151.0867,2.28,45.62,5,0.0,0.4162
+algorithm,config,params,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,stability_ari,fit_seconds,space_dims,onehot_weight,onehot_drop_first,onehot_min_frequency,pca_var
+kmeans,tuned,"init=k-means++, n_clusters=10, n_init=10",0.2745,0.2745,1.3294,899.4341,4.36,18.26,10,0.0,0.9632,0.2774,15,2.1747,False,0.01,

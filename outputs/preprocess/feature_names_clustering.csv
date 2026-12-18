@@ -3,10 +3,7 @@ num__LeadTime
 num__TotalNights
 num__TotalGuests
 num__ADR
-num__IsRepeatedGuest
-num__PreviousBookingsNotCanceled
 num__TotalOfSpecialRequests
-cat__MarketSegment_Complementary
 cat__MarketSegment_Corporate
 cat__MarketSegment_Direct
 cat__MarketSegment_Groups

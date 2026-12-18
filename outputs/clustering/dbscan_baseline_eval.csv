@@ -1,2 +1,2 @@
-algorithm,config,params,silhouette,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,fit_seconds
-dbscan,baseline,"eps=1.65, min_samples=38",0.5648,0.6452,267.3523,0.18,96.94,5,1.58,9.1321
+algorithm,config,params,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,stability_ari,fit_seconds,space_dims,onehot_weight,onehot_drop_first,onehot_min_frequency,pca_var
+dbscan,baseline,"eps=0.99, min_samples=30",0.2712,0.254,1.0401,343.4202,0.04,16.22,71,6.34,0.9837,5.4635,15,2.1747,False,0.01,

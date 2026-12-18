@@ -13,11 +13,11 @@ Babies,safe,"Party size, known.",yes,yes,-
 Meal,safe,Board type chosen at booking.,yes,yes,-
 MarketSegment,safe,"Sales segment, known.",yes,yes,yes
 DistributionChannel,safe,"Booking channel, known.",yes,yes,-
-IsRepeatedGuest,safe,Guest history before this booking.,yes,yes,yes
+IsRepeatedGuest,safe,Guest history before this booking.,yes,yes,-
 PreviousCancellations,safe,Guest history before this booking.,yes,yes,-
-PreviousBookingsNotCanceled,safe,Guest history before this booking.,yes,yes,yes
+PreviousBookingsNotCanceled,safe,Guest history before this booking.,yes,yes,-
 ReservedRoomType,safe,Room type requested at booking.,yes,yes,-
-DepositType,safe,"Deposit policy agreed at booking. Note: 'Non Refund' cancels 99.8% of the time, a known dataset quirk, not a timing leak.",yes,yes,yes
+DepositType,safe,"Deposit policy agreed at booking. Note: 'Non Refund' cancels 99.8% of the time, a known dataset quirk, not a timing leak.",yes,yes,-
 Agent,safe,"Travel agent ID, known (NULL = direct booking -> 'None').",yes,yes,-
 DaysInWaitingList,safe,"Days on the waiting list BEFORE confirmation, so final at the prediction point.",yes,yes,-
 CustomerType,safe,"Contract / Transient / Group, known.",yes,yes,yes

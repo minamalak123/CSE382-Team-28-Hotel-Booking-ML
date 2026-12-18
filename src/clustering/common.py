@@ -5,19 +5,19 @@ matplotlib.use("Agg")  # headless: save files, never open windows
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.compose import ColumnTransformer
 from sklearn.decomposition import PCA
 from sklearn.metrics import calinski_harabasz_score, davies_bouldin_score, silhouette_score
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
 from src.data.eda import CONFIG_PATH, load_config, load_h2
 from src.data.split import clean_rows, load_split
 from src.features.feature_lists import add_engineered_features, get_feature_lists
+from src.features.preprocess import (CLUSTER_CAT_WEIGHT, CLUSTER_DROP_FIRST,
+                                     CLUSTER_MIN_FREQ, CLUSTER_PCA_VAR,
+                                     build_clustering_preprocessor)
 
 OUT_DIR = Path("outputs/clustering")
 ART_DIR = Path("artifacts")
-SKEWED = ["LeadTime", "TotalNights", "PreviousBookingsNotCanceled", "TotalOfSpecialRequests"]
 SIL_SAMPLE = 10_000      # silhouette costs O(n^2); a fixed-seed sample keeps it fast
 MIN_CLUSTER_PCT = 2.0    # a "segment" smaller than this is a niche, not a customer group
 EVAL_SAMPLE = 5_000      # shared rows on which every algorithm is compared
@@ -37,6 +37,21 @@ def settings(cfg: dict) -> dict:
         "dbscan_max_noise_pct": float(c.get("dbscan_max_noise_pct", 30.0)),
         "dbscan_max_clusters": int(c.get("dbscan_max_clusters", 20)),
         "dbscan_max_largest_pct": float(c.get("dbscan_max_largest_pct", 80.0)),
+        # feature-space knobs; see src.features.preprocess for what each one does
+        **_space_settings(c),
+    }
+
+
+def _space_settings(c: dict) -> dict:
+    """Parse the feature-space options. 'categorical_weight' stays the string "auto"
+    or becomes a float; 'pca_var' stays None (YAML null) or becomes a float."""
+    w = c.get("categorical_weight", CLUSTER_CAT_WEIGHT)
+    pv = c.get("pca_var", CLUSTER_PCA_VAR)
+    return {
+        "categorical_weight": w if isinstance(w, str) else float(w),
+        "onehot_min_frequency": float(c.get("onehot_min_frequency", CLUSTER_MIN_FREQ)),
+        "onehot_drop_first": bool(c.get("onehot_drop_first", CLUSTER_DROP_FIRST)),
+        "pca_var": None if pv is None else float(pv),
     }
 
 
@@ -68,25 +83,61 @@ def load_cluster_data(cfg: dict | None = None):
 
 
 #  preprocessing
-def build_preprocessor(numeric, categorical) -> ColumnTransformer:
-    """log1p + scale for skewed numbers, scale for the rest, one-hot for categories.
+def build_preprocessor(
+    numeric,
+    categorical,
+    pca_var: float | None = CLUSTER_PCA_VAR,
+    cat_weight: float | str = CLUSTER_CAT_WEIGHT,
+    drop_first: bool = CLUSTER_DROP_FIRST,
+    min_frequency: float = CLUSTER_MIN_FREQ,
+    random_state: int = 42,
+) -> Pipeline:
+    """Unified clustering preprocessor (see src.features.preprocess.build_clustering_preprocessor).
     Always fit on TRAIN rows only."""
-    skewed = [c for c in numeric if c in SKEWED]
-    plain = [c for c in numeric if c not in SKEWED]
-    return ColumnTransformer([
-        ("log_scale", Pipeline([("log", FunctionTransformer(np.log1p)),
-                                ("scale", StandardScaler())]), skewed),
-        ("scale", StandardScaler(), plain),
-        ("onehot", OneHotEncoder(handle_unknown="ignore", sparse_output=False), categorical),
-    ])
+    return build_clustering_preprocessor(
+        list(numeric), list(categorical), pca_var=pca_var, cat_weight=cat_weight,
+        drop_first=drop_first, min_frequency=min_frequency, random_state=random_state,
+    )
 
 
-def fit_preprocessor(train, val, numeric, categorical):
+def space_kwargs(st: dict | None) -> dict:
+    """Feature-space options from a settings() dict, ready for build_preprocessor.
+    None keeps the module defaults, so older call sites keep working unchanged."""
+    if st is None:
+        return {}
+    return {"pca_var": st["pca_var"], "cat_weight": st["categorical_weight"],
+            "drop_first": st["onehot_drop_first"],
+            "min_frequency": st["onehot_min_frequency"], "random_state": st["seed"]}
+
+
+def space_record(pre, st: dict | None = None) -> dict:
+    """The feature-space settings behind a result row, so every *_eval.csv records the
+    preprocessing configuration it was produced with (spec section 12)."""
+    w = pre.named_steps["weight"]
+    n_out = len(pre.named_steps["ct"].get_feature_names_out())
+    rec = {"space_dims": int(pre.named_steps["pca"].n_components_)
+           if "pca" in pre.named_steps else n_out,
+           "onehot_weight": round(float(w.weight_), 4)}
+    if st is not None:
+        rec.update({"onehot_drop_first": st["onehot_drop_first"],
+                    "onehot_min_frequency": st["onehot_min_frequency"],
+                    "pca_var": st["pca_var"]})
+    return rec
+
+
+def fit_preprocessor(train, val, numeric, categorical, st: dict | None = None):
     """Fit the preprocessor ONCE on train and transform train and val with it.
     Returns (fitted_preprocessor, Z_train, Z_val). Reuse the fitted object inside the
-    saved model pipeline instead of fitting a second copy."""
-    cols = numeric + categorical
-    pre = build_preprocessor(numeric, categorical).fit(train[cols])
+    saved model pipeline instead of fitting a second copy.
+    Pass st=settings(cfg) to honour config.yaml; omit it for the module defaults."""
+    cols = list(numeric) + list(categorical)
+    pre = build_preprocessor(numeric, categorical, **space_kwargs(st)).fit(train[cols])
+    w = pre.named_steps["weight"]
+    sh = w.block_shares()
+    print(f"  space: {len(cols)} raw cols -> {pre.transform(train.head(2)[cols]).shape[1]} dims"
+          f" | one-hot weight x{sh['weight']:.3f}"
+          f" | distance share numeric {sh['numeric_pct']:.1f}% / categorical"
+          f" {sh['categorical_pct']:.1f}%")
     return pre, pre.transform(train[cols]), pre.transform(val[cols])
 
 
@@ -140,15 +191,23 @@ def score(Z, labels, seed: int, sil_size: int = SIL_SAMPLE) -> dict:
     metrics are computed on the clustered rows only and the discarded share is reported
     separately as noise_pct. Algorithms that label every row (K-Means, GMM) are
     unaffected: they simply report noise_pct = 0.
-    Fewer than two clusters leaves the geometry undefined, so those entries are NaN."""
+    Fewer than two clusters leaves the geometry undefined, so those entries are NaN.
+
+    silhouette_x_coverage = silhouette x share of rows that are clustered (not noise).
+    Silhouette on clustered rows alone rewards throwing hard rows away as noise (measured:
+    HDBSCAN, min_cluster_size=2000, min_samples 224 -> 448: silhouette 0.296 -> 0.332 while
+    noise grew 15.8% -> 18.3%),
+    so DBSCAN and HDBSCAN are ranked on this instead. For algorithms that label every row
+    it equals the silhouette."""
     labels = np.asarray(labels)
     kept = labels >= 0
     k_labels, k_Z = labels[kept], Z[kept]
     n_clusters = int(len(np.unique(k_labels)))
     undefined = n_clusters < 2 or len(k_labels) <= n_clusters
+    sil = float("nan") if undefined else silhouette_on_sample(k_Z, k_labels, seed, sil_size)
     return {
-        "silhouette": float("nan") if undefined
-        else silhouette_on_sample(k_Z, k_labels, seed, sil_size),
+        "silhouette": sil,
+        "silhouette_x_coverage": sil * float(kept.mean()),
         "davies_bouldin": float("nan") if undefined else davies_bouldin_score(k_Z, k_labels),
         "calinski_harabasz": float("nan") if undefined
         else calinski_harabasz_score(k_Z, k_labels),
@@ -188,8 +247,15 @@ def plot_pca(Z, labels, seed: int, path: Path,
 def profile(df, labels, numeric, categorical) -> pd.DataFrame:
     """Describe each cluster: size, medians of the numeric inputs, most frequent category.
     IsCanceled is attached here only, AFTER clustering, to describe the groups - it never
-    builds them. DepositType IS one of the clustering inputs; its non-refundable share is
-    shown because it is strongly linked to cancellation."""
+    builds them. DepositType is NOT a clustering input (its 'Non Refund' level cancels
+    99.8% of the time, so it would hand the clusters the cancellation answer); its
+    non-refundable share is shown here, after clustering, for the same reason.
+
+    IsReturning is reported the same way. It is no longer a clustering feature (see
+    PROFILE_ONLY in src/features/feature_lists.py), but it is still worth reading per
+    cluster, so it appears as a SHARE: what fraction of the group are returning guests,
+    against a base rate of about 2.4%. A share is more informative than the old
+    top_IsReturning, which could only ever print 0 or 1."""
     d = df.assign(cluster=labels)
     g = d.groupby("cluster")
     prof = g[numeric].median().add_prefix("median_")
@@ -199,5 +265,46 @@ def profile(df, labels, numeric, categorical) -> pd.DataFrame:
         prof[f"top_{c}"] = g[c].agg(lambda s: s.value_counts().index[0])
     prof["non_refund_share_profile_only"] = g["DepositType"].agg(
         lambda s: (s == "Non Refund").mean()).round(3)
+    prof["returning_share_profile_only"] = g["IsReturning"].mean().round(3)
     prof["cancel_rate_profile_only"] = g["IsCanceled"].mean().round(3)
     return prof
+
+
+def flag_overlap(labels, flag) -> dict:
+    """How closely does any single cluster coincide with a 0/1 column?
+
+    Returns the best Jaccard overlap between one cluster and the rows where
+    flag == 1, with that cluster's precision and recall against the flag.
+    Jaccard is "rows in both, divided by rows in either": 1.0 means the cluster
+    and the flag are the same set of bookings.
+
+    Why it matters: a rare 0/1 flag is a direction in which a small group sits
+    far from everything else, so a distance-based algorithm separates it first
+    and the silhouette rises. A Jaccard near 1.0 means a cluster IS that column.
+    The model has rediscovered something a one-line filter already finds, so the
+    score it earns is not evidence that it found new structure.
+
+    Measured on this branch with IsReturning still a feature: GMM 0.44, DBSCAN
+    0.41, K-Means 0.27, Agglomerative 0.17, HDBSCAN 0.00 - no model was
+    reproducing the flag, which is why dropping it cost nothing.
+    """
+    labels = np.asarray(labels)
+    flag = np.asarray(flag).astype(bool)
+    if len(labels) != len(flag):
+        raise ValueError(f"labels ({len(labels)}) and flag ({len(flag)}) differ in length")
+    best = {"flag_best_jaccard": 0.0, "flag_best_cluster": -1,
+            "flag_best_precision": 0.0, "flag_best_recall": 0.0,
+            "flag_rate_pct": float(flag.mean() * 100)}
+    if not flag.any():
+        return best
+    for c in np.unique(labels[labels >= 0]):     # -1 is noise, not a cluster
+        in_c = labels == c
+        hit = int((in_c & flag).sum())
+        if not hit:
+            continue
+        jac = hit / int((in_c | flag).sum())
+        if jac > best["flag_best_jaccard"]:
+            best.update(flag_best_jaccard=float(jac), flag_best_cluster=int(c),
+                        flag_best_precision=float(hit / in_c.sum()),
+                        flag_best_recall=float(hit / flag.sum()))
+    return best

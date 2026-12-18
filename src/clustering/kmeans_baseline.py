@@ -6,11 +6,13 @@ import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.pipeline import Pipeline
 
+from src.clustering.algorithms import BASELINE_K
+from src.clustering.tune import stability
 from src.clustering.common import (ART_DIR, MIN_CLUSTER_PCT, OUT_DIR, SIL_SAMPLE, eval_sample,
                                    fit_preprocessor, load_cluster_data, plot_pca, profile,
-                                   score, score_eval, settings)
+                                   score, score_eval, settings, space_record)
 
-K_RANGE = range(2, 11)
+K_RANGE = range(2, 16)
 
 
 def search_k(Z_tr, Z_va, seed, sil_size: int = SIL_SAMPLE) -> pd.DataFrame:
@@ -56,8 +58,10 @@ def plot_k_search(res: pd.DataFrame, k_final: int):
     axes[1].set_title("Silhouette (higher = better)")
     axes[2].set_title("Davies-Bouldin (lower = better)")
     for ax in axes:
-        ax.axvline(k_final, ls="--", c="grey"); ax.set_xlabel("k")
-    axes[1].legend(); axes[2].legend()
+        ax.axvline(k_final, ls="--", c="grey", label=f"baseline k = {k_final} (untuned)")
+        ax.set_xlabel("k")
+    for ax in axes:
+        ax.legend(fontsize=8)
     fig.tight_layout(); fig.savefig(OUT_DIR / "01_k_search.png", dpi=150); plt.close(fig)
 
 
@@ -71,12 +75,15 @@ def main(k_final: int | None = None):
     seed = st["seed"]
     print(f"2) features: {numeric} + {categorical}")
 
-    pre, Z_tr, Z_va = fit_preprocessor(train, val, numeric, categorical)   # fitted ONCE
+    pre, Z_tr, Z_va = fit_preprocessor(train, val, numeric, categorical, st)   # fitted ONCE
 
     print("3) search k (unsupervised metrics only)")
     res = search_k(Z_tr, Z_va, seed, st["silhouette_sample_size"])
     if k_final is None:
-        k_final = pick_k(res, st["min_cluster_pct"])
+        # The BASELINE is untuned by definition: the textbook default k = 5. The k
+        # search above is exploration (elbow / silhouette / Davies-Bouldin curves for
+        # the report); choosing k is the job of tune.py, not of the baseline.
+        k_final = BASELINE_K
     res.to_csv(OUT_DIR / "k_search.csv", index=False)
     plot_k_search(res, k_final)
 
@@ -89,6 +96,7 @@ def main(k_final: int | None = None):
     joblib.dump(model, ART_DIR / "kmeans_baseline.joblib")
 
     labels = km.labels_
+    stab = stability("kmeans", {"n_clusters": k_final, "n_init": 10}, Z_tr, labels, seed)
     plot_pca(Z_tr, labels, seed, OUT_DIR / "02_pca_clusters.png")
     prof = profile(train, labels, numeric, categorical)
     prof.to_csv(OUT_DIR / "cluster_profiles.csv")
@@ -101,7 +109,7 @@ def main(k_final: int | None = None):
                    km.predict(pre.transform(ev[numeric + categorical])))
     row = {"algorithm": "kmeans", "config": "baseline",
            "params": f"n_clusters={k_final}, n_init=10, init=k-means++", **m,
-           "fit_seconds": fit_seconds}
+           "stability_ari": stab, "fit_seconds": fit_seconds, **space_record(pre, st)}
     pd.DataFrame([row]).round(4).to_csv(OUT_DIR / "kmeans_baseline_eval.csv", index=False)
     print("   " + ", ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"
                             for k, v in m.items()))
