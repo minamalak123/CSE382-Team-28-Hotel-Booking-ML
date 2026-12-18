@@ -2,6 +2,7 @@
 
 Run:  python -m src.regression.compare            -> the three comparison reports, no freeze
       python -m src.regression.compare --freeze   -> later, only writes selection_frozen.json
+      python -m src.regression.compare --freeze-gap -> only writes selection_gap_frozen.json
 The test split is never loaded here.
 """
 import argparse
@@ -27,6 +28,7 @@ MAIN_FILE = OUT_DIR / "comparison_val.csv"
 GAP_FILE = OUT_DIR / "comparison_gap_val.csv"
 MATCHED_FILE = DIAG_DIR / "val_matched_vs_unmatched.csv"
 FREEZE_FILE = OUT_DIR / "selection_frozen.json"
+GAP_FREEZE_FILE = OUT_DIR / "selection_gap_frozen.json"     # second final model (TA feedback)
 NEEDED_BEFORE_FREEZE = [MAIN_FILE, *(OUT_DIR / "ablations" / f for f in (
     "year_ablation_paired.csv", "strict_features_ablation.csv", "temporal_year_stress.csv"))]
 
@@ -36,6 +38,9 @@ RECORD_KEYS = ("best_params", "best_cv", "r2_gap_percentage_points", "mean_cv_fi
 RULE = ("one-standard-error rule on mean CV RMSE over the unrestricted tuned models: keep every "
         "model within one SE of the lowest mean, then take the lowest mean CV fit time. "
         "No gap filter; validation and test scores are not used.")
+GAP_RULE = (f"lowest mean CV RMSE among all tuning candidates whose train-vs-CV R2 gap is at most "
+            f"{MAX_GAP_POINTS:g} percentage points (each model's saved best_constrained). "
+            "Validation and test scores are not used.")
 
 
 def check_summary(summary: dict, fingerprint: str) -> None:
@@ -164,10 +169,42 @@ def freeze(summary, fingerprint, n_train, path=FREEZE_FILE, table_file=MAIN_FILE
     return record
 
 
+def select_gap_model(summary) -> str:
+    """Gap-constrained rule from the tuning summary only (CV scores): the model whose
+    best_constrained candidate has the lowest mean CV RMSE."""
+    eligible = {name: rec["best_constrained"] for name, rec in summary.items()
+                if rec["best_constrained"] is not None
+                and rec["best_constrained"]["r2_gap_percentage_points"] <= MAX_GAP_POINTS}
+    if not eligible:
+        raise SystemExit(f"no model has a candidate with gap <= {MAX_GAP_POINTS:g} points")
+    return min(eligible, key=lambda n: eligible[n]["best_cv"]["rmse"]["mean"])
+
+
+def freeze_gap(summary, fingerprint, n_train, path=GAP_FREEZE_FILE) -> dict:
+    """Write the gap-constrained selection once. selection_frozen.json is not touched."""
+    if Path(path).exists():
+        raise FileExistsError(f"{path} already exists; the freeze is write-once")
+    name = select_gap_model(summary)
+    lim = summary[name]["best_constrained"]
+    cv = lim["best_cv"]
+    record = {"selected_model": name, "best_params": lim["best_params"], "setup": FROZEN_SETUP,
+              "rule": GAP_RULE, "max_gap_points": MAX_GAP_POINTS,
+              "r2_gap_percentage_points": lim["r2_gap_percentage_points"],
+              "cv_RMSE_mean": cv["rmse"]["mean"], "cv_RMSE_se": cv["rmse"]["se"],
+              "cv_MAE_mean": cv["mae"]["mean"], "cv_MAE_se": cv["mae"]["se"],
+              "cv_R2_mean": cv["r2"]["mean"], "cv_R2_se": cv["r2"]["se"],
+              "fold_fingerprint": fingerprint, "n_train_rows": int(n_train),
+              "frozen_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    Path(path).write_text(json.dumps(record, indent=2, default=str))
+    return record
+
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description="Compare the ADR regression models")
     p.add_argument("--freeze", action="store_true",
                    help="only write selection_frozen.json from the saved comparison")
+    p.add_argument("--freeze-gap", action="store_true",
+                   help="only write selection_gap_frozen.json from the tuning summary")
     args = p.parse_args(argv)
 
     cfg = load_config(CONFIG_PATH)
@@ -184,6 +221,11 @@ def main(argv=None) -> None:
     if args.freeze:
         rec = freeze(summary, fingerprint, len(X))
         print(f"Frozen {rec['selected_model']} -> {FREEZE_FILE}")
+        return
+    if args.freeze_gap:
+        rec = freeze_gap(summary, fingerprint, len(X))
+        print(f"Frozen gap-constrained {rec['selected_model']} (CV RMSE {rec['cv_RMSE_mean']:.3f}, "
+              f"gap {rec['r2_gap_percentage_points']:.2f}) -> {GAP_FREEZE_FILE}")
         return
 
     cache = {}

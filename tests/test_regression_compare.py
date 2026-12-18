@@ -143,6 +143,49 @@ def test_freeze_is_separate_and_write_once(setup, main_table, tmp_path):
         compare.freeze(summary, fp, 240, path, table_file, needed=[table_file])
 
 
+def _rec(rmse, gap, params, lim=None):
+    """A tuning-summary record: unrestricted winner + optional gap-limited (best_constrained)."""
+    cv = {m: {"mean": v, "se": 0.1} for m, v in (("rmse", rmse), ("mae", rmse / 2), ("r2", 0.8))}
+    return {"best_params": params, "best_cv": cv, "r2_gap_percentage_points": gap,
+            "best_constrained": lim}
+
+
+GAP_SUMMARY = {   # unrestricted 'a' is best overall, but only b and c have gap-limited candidates
+    "a": _rec(10.0, 12.0, {"p": "a"}),
+    "b": _rec(12.0, 9.0, {"p": "b"}, lim=_rec(15.0, 4.0, {"p": "b_lim"})),
+    "c": _rec(11.0, 8.0, {"p": "c"}, lim=_rec(14.0, 4.9, {"p": "c_lim"})),
+}
+
+
+def test_gap_rule_uses_constrained_cv_only():
+    assert compare.select_gap_model(GAP_SUMMARY) == "c"              # 14.0 < 15.0; 'a' ignored
+    lim = GAP_SUMMARY[compare.select_gap_model(GAP_SUMMARY)]["best_constrained"]
+    assert lim["r2_gap_percentage_points"] <= tune.MAX_GAP_POINTS
+
+
+def test_gap_rule_skips_violating_or_missing_candidates():
+    bad = {**GAP_SUMMARY, "c": _rec(11.0, 8.0, {"p": "c"}, lim=_rec(1.0, 6.0, {"p": "c_lim"}))}
+    assert compare.select_gap_model(bad) == "b"                      # c's gap 6 > 5
+    with pytest.raises(SystemExit, match="no model"):
+        compare.select_gap_model({"a": GAP_SUMMARY["a"]})
+
+
+def test_gap_freeze_is_write_once_and_leaves_the_main_freeze_alone(tmp_path):
+    main = tmp_path / "selection_frozen.json"
+    main.write_text('{"selected_model": "xgboost"}')
+    before = main.read_bytes()
+    path = tmp_path / "selection_gap_frozen.json"
+    rec = compare.freeze_gap(GAP_SUMMARY, "fp", 240, path)
+    saved = json.loads(path.read_text())
+    assert saved == rec and rec["selected_model"] == "c" and rec["best_params"] == {"p": "c_lim"}
+    assert (rec["max_gap_points"], rec["r2_gap_percentage_points"], rec["cv_RMSE_mean"]) == (5.0, 4.9, 14.0)
+    assert {"rule", "cv_RMSE_se", "cv_R2_mean", "cv_R2_se", "setup", "fold_fingerprint",
+            "n_train_rows", "frozen_at"} <= set(rec)
+    with pytest.raises(FileExistsError):
+        compare.freeze_gap(GAP_SUMMARY, "fp", 240, path)
+    assert main.read_bytes() == before
+
+
 def test_no_obsolete_names_in_the_updated_modules():
     for f in ("models", "tune", "evaluate", "compare", "diagnostics"):
         text = Path(f"src/regression/{f}.py").read_text(encoding="utf-8")

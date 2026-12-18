@@ -1,0 +1,32 @@
+{
+  "selected_model": "xgboost",
+  "best_params": {
+    "model__colsample_bytree": 0.7074097511688326,
+    "model__gamma": 5.468141438614125,
+    "model__learning_rate": 0.012113606011086922,
+    "model__max_bin": 37,
+    "model__max_depth": 6,
+    "model__min_child_weight": 42.247597631999355,
+    "model__n_estimators": 870,
+    "model__reg_alpha": 1.0,
+    "model__reg_lambda": 5.694408212169912,
+    "model__subsample": 0.863060422035924,
+    "prep__cat__onehot__min_frequency": 0.01
+  },
+  "setup": {
+    "feature_set": "standard",
+    "year_in_features": true
+  },
+  "rule": "lowest mean CV RMSE among all tuning candidates whose train-vs-CV R2 gap is at most 5 percentage points (each model's saved best_constrained). Validation and test scores are not used.",
+  "max_gap_points": 5.0,
+  "r2_gap_percentage_points": 4.161275557231203,
+  "cv_RMSE_mean": 16.880838418746503,
+  "cv_RMSE_se": 0.38749733958097343,
+  "cv_MAE_mean": 11.077522904358997,
+  "cv_MAE_se": 0.1685521846401688,
+  "cv_R2_mean": 0.7966123309623917,
+  "cv_R2_se": 0.007794411443732134,
+  "fold_fingerprint": "c68432c973877d61",
+  "n_train_rows": 46867,
+  "frozen_at": "2026-12-18T13:09:41+00:00"
+}
