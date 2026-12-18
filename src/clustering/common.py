@@ -249,7 +249,13 @@ def profile(df, labels, numeric, categorical) -> pd.DataFrame:
     IsCanceled is attached here only, AFTER clustering, to describe the groups - it never
     builds them. DepositType is NOT a clustering input (its 'Non Refund' level cancels
     99.8% of the time, so it would hand the clusters the cancellation answer); its
-    non-refundable share is shown here, after clustering, for the same reason."""
+    non-refundable share is shown here, after clustering, for the same reason.
+
+    IsReturning is reported the same way. It is no longer a clustering feature (see
+    PROFILE_ONLY in src/features/feature_lists.py), but it is still worth reading per
+    cluster, so it appears as a SHARE: what fraction of the group are returning guests,
+    against a base rate of about 2.4%. A share is more informative than the old
+    top_IsReturning, which could only ever print 0 or 1."""
     d = df.assign(cluster=labels)
     g = d.groupby("cluster")
     prof = g[numeric].median().add_prefix("median_")
@@ -259,5 +265,46 @@ def profile(df, labels, numeric, categorical) -> pd.DataFrame:
         prof[f"top_{c}"] = g[c].agg(lambda s: s.value_counts().index[0])
     prof["non_refund_share_profile_only"] = g["DepositType"].agg(
         lambda s: (s == "Non Refund").mean()).round(3)
+    prof["returning_share_profile_only"] = g["IsReturning"].mean().round(3)
     prof["cancel_rate_profile_only"] = g["IsCanceled"].mean().round(3)
     return prof
+
+
+def flag_overlap(labels, flag) -> dict:
+    """How closely does any single cluster coincide with a 0/1 column?
+
+    Returns the best Jaccard overlap between one cluster and the rows where
+    flag == 1, with that cluster's precision and recall against the flag.
+    Jaccard is "rows in both, divided by rows in either": 1.0 means the cluster
+    and the flag are the same set of bookings.
+
+    Why it matters: a rare 0/1 flag is a direction in which a small group sits
+    far from everything else, so a distance-based algorithm separates it first
+    and the silhouette rises. A Jaccard near 1.0 means a cluster IS that column.
+    The model has rediscovered something a one-line filter already finds, so the
+    score it earns is not evidence that it found new structure.
+
+    Measured on this branch with IsReturning still a feature: GMM 0.44, DBSCAN
+    0.41, K-Means 0.27, Agglomerative 0.17, HDBSCAN 0.00 - no model was
+    reproducing the flag, which is why dropping it cost nothing.
+    """
+    labels = np.asarray(labels)
+    flag = np.asarray(flag).astype(bool)
+    if len(labels) != len(flag):
+        raise ValueError(f"labels ({len(labels)}) and flag ({len(flag)}) differ in length")
+    best = {"flag_best_jaccard": 0.0, "flag_best_cluster": -1,
+            "flag_best_precision": 0.0, "flag_best_recall": 0.0,
+            "flag_rate_pct": float(flag.mean() * 100)}
+    if not flag.any():
+        return best
+    for c in np.unique(labels[labels >= 0]):     # -1 is noise, not a cluster
+        in_c = labels == c
+        hit = int((in_c & flag).sum())
+        if not hit:
+            continue
+        jac = hit / int((in_c | flag).sum())
+        if jac > best["flag_best_jaccard"]:
+            best.update(flag_best_jaccard=float(jac), flag_best_cluster=int(c),
+                        flag_best_precision=float(hit / in_c.sum()),
+                        flag_best_recall=float(hit / flag.sum()))
+    return best

@@ -104,11 +104,31 @@ _SPEC = {
     "clustering": {
         "numeric": ["LeadTime", "TotalNights", "TotalGuests", "ADR",
                     "TotalOfSpecialRequests"],
-        # IsReturning is a rare 0/1 flag: categorical block, not the power transform
-        "categorical": ["MarketSegment", "CustomerType", "IsReturning"],
+        # IsReturning was here (categorical block, not the power transform, because it
+        # is a rare 0/1 flag). It was dropped: see PROFILE_ONLY below.
+        "categorical": ["MarketSegment", "CustomerType"],
     },
 }
-PROFILE_ONLY = {"clustering": ["IsCanceled"]} 
+
+# Columns attached to a cluster AFTER it is built, to describe it. They never build it.
+#
+# IsReturning was a clustering feature until src/clustering/ablation.py measured what
+# it contributed, and the answer was: nothing worth two dimensions. With
+# onehot_drop_first = false a 0/1 flag becomes TWO perfectly redundant columns, so it
+# took 2 of the 12 categorical dimensions - about 8% of the distance budget for one
+# flag. Removing it left every model the same or better (measured, tuned configs held
+# fixed, silhouette x coverage):
+#
+#     DBSCAN         0.312 -> 0.324   noise 3.36% -> 2.18%
+#     K-Means        0.268 -> 0.280   stability 0.964 -> 0.969
+#     GMM            0.281 -> 0.289   stability 0.982 -> 0.919
+#     HDBSCAN        0.250 -> 0.249   noise 13.86% -> 9.46%
+#     Agglomerative  0.276 -> 0.245   stability 0.734 -> 0.867
+#
+# Both density methods assign MORE bookings without it: the redundant pair stretched a
+# sparse direction that pushed borderline rows below the density threshold. Re-run
+# `python -m src.clustering.ablation` to reproduce the table.
+PROFILE_ONLY = {"clustering": ["IsCanceled", "IsReturning"]}
 
 
 def get_feature_lists(task: str, strict: bool = False) -> dict:

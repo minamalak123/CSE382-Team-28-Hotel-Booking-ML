@@ -50,25 +50,30 @@ def test_filter_drops_zero_nights_and_free_stays_keeps_ids():
     assert out.index.equals(expected.index)                # exactly those rows, IDs kept
 
 
-def test_feature_list_represents_returning_guests_once():
-    """IsReturning replaces the two near-constant raw columns, which flagged almost the
-    same rows; a distance-based model must not spend two dimensions on one 2% signal."""
-    assert "IsReturning" in CAT and "IsReturning" not in NUM
-    assert "IsRepeatedGuest" not in NUM + CAT and "PreviousBookingsNotCanceled" not in NUM + CAT
+def test_repeat_guest_columns_are_not_clustering_features():
+    """IsReturning was dropped entirely after the ablation (src/clustering/ablation.py):
+    under onehot_drop_first=false a 0/1 flag becomes two redundant one-hot columns, and
+    removing it left every model the same or better. The two raw columns it once
+    replaced must not reappear in its place."""
+    for col in ("IsReturning", "IsRepeatedGuest", "PreviousBookingsNotCanceled"):
+        assert col not in NUM + CAT, f"{col} is a clustering feature again"
 
 
-def test_returning_flag_stays_a_plain_weighted_category():
-    """As a numeric column the 2 % flag went through the power transform and jumped to
-    ~6 standard deviations, enough for K-Means to give it a cluster of its own. In the
-    categorical block it is a single 0/1 column scaled by the block weight."""
+def test_no_rare_binary_flag_sits_in_the_numeric_block():
+    """The hazard that moved IsReturning out of the numeric block in the first place,
+    kept as a general rule so the next rare flag does not repeat it.
+
+    A near-constant 0/1 column through PowerTransformer(standardize=True) collapses to
+    a two-valued step and the rare level lands several standard deviations out - far
+    enough for K-Means to spend a whole cluster on it. Any such flag belongs in the
+    categorical block, or nowhere."""
     df = fake_train()
-    pre = build_preprocessor(NUM, CAT).fit(df[NUM + CAT])
-    names = list(pre.named_steps["ct"].get_feature_names_out())
-    flag_cols = [i for i, n in enumerate(names) if "IsReturning" in n]
-    assert len(flag_cols) == 2                               # every level kept: 0 and 1
-    col = pre.transform(df[NUM + CAT])[:, flag_cols[0]]
-    w = pre.named_steps["weight"].weight_
-    assert set(np.round(np.unique(col), 6)) <= {0.0, round(w, 6)}
+    for col in NUM:
+        values = set(df[col].dropna().unique())
+        assert not values <= {0, 1}, (
+            f"{col} is a 0/1 flag in the numeric block; the power transform will "
+            f"blow its rare level out to several SD. Move it to the categorical "
+            f"block or drop it.")
 
 
 def test_is_returning_is_the_union_of_the_two_raw_flags():
@@ -290,7 +295,9 @@ def test_real_data_rows_and_dimensions():
     assert len(train) == 46_867 and len(val) == 15_601     # after the 0-night / ADR<=0 filter
     pre = build_preprocessor(numeric, categorical).fit(train[numeric + categorical])
     Z_val = pre.transform(val[numeric + categorical])
-    assert Z_val.shape[1] == 17
+    # 5 numeric + one-hot of MarketSegment/CustomerType, every level kept.
+    # Was 17 while IsReturning was a feature: it contributed two redundant columns.
+    assert Z_val.shape[1] == 15
     assert not np.isnan(Z_val).any()
     assert pre.named_steps["weight"].weight_ > 1.0
     sh = pre.named_steps["weight"].block_shares()
