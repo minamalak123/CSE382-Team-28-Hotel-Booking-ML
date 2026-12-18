@@ -9,3 +9,5 @@ jupyter
 pytest
 xgboost
 scipy
+streamlit>=1.50
+altair>=5

@@ -78,10 +78,13 @@ python -m src.clustering.tune hdbscan           # ~60 min
 python -m src.clustering.compare                # baseline-vs-tuned table + figure
 python -m src.clustering.space_experiment       # feature-space choices, ~5 min
 python -m src.evaluation.dimred_clustering      # clustering with vs without PCA, ~5 min
+python -m src.inference.regression --build --gap-limited
+streamlit run app.py
 python -m pytest -q tests                       # all tests
 ```
 
 Method, results, interpretation and the clustering leakage audit: `reports/Clustering.md`.
+GUI (Streamlit app)
 
 ## Project Status
 

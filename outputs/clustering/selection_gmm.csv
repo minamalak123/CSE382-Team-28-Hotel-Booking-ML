@@ -1,2 +1,2 @@
 covariance_type,init_params,n_components,n_init,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,bic_train,aic_train,mean_max_proba_train,converged,failed,fit_seconds,stability_ari
-tied,kmeans,8,10,0.3165819288662652,0.3165819288662652,1.4201812977703474,800.8146410909534,2.94,47.14,8,0.0,-2053177.6152650712,-2055340.1173283353,1.0,True,,4.88,0.7179515784928102
+tied,kmeans,8,10,0.3165819288662652,0.3165819288662652,1.4201812977703474,800.8146410909534,2.94,47.14,8,0.0,-2053177.6152650712,-2055340.1173283353,1.0,True,,17.12,0.7179515784928102

@@ -76,10 +76,10 @@
     "TotalOfSpecialRequests"
   ],
   "versions": {
-    "python": "3.14.7",
+    "python": "3.14.3",
     "scikit-learn": "1.9.1",
-    "xgboost": "3.2.0",
+    "xgboost": "3.4.1",
     "pandas": "3.1.0"
   },
-  "created_at": "2026-12-15T20:18:13"
+  "created_at": "2026-12-18T17:14:56"
 }

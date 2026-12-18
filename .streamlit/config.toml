@@ -1,0 +1,18 @@
+# Night-shift theme for the GUI (streamlit run app.py)
+[theme]
+base = "dark"
+primaryColor = "#FFC857"
+backgroundColor = "#170F38"
+secondaryBackgroundColor = "#2C2163"
+textColor = "#F1EEFF"
+font = "sans serif"
+
+[server]
+headless = false
+runOnSave = false
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
