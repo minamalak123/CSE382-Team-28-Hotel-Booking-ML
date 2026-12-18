@@ -23,8 +23,10 @@ from sklearn.neighbors import NearestCentroid
 from sklearn.pipeline import Pipeline
 
 from src.clustering.algorithms import BASELINE, describe, make_model
+from src.clustering.tune import stability
 from src.clustering.common import (ART_DIR, OUT_DIR, eval_sample, fit_preprocessor,
-                                   load_cluster_data, plot_pca, profile, score_eval, settings)
+                                   load_cluster_data, plot_pca, profile, score_eval, settings,
+                                   space_record)
 
 NAME = "agglomerative"
 
@@ -67,7 +69,7 @@ def main() -> None:
     seed = st["seed"]
     k = BASELINE[NAME]["n_clusters"]
 
-    pre, Z_tr, _ = fit_preprocessor(train, val, numeric, categorical)
+    pre, Z_tr, _ = fit_preprocessor(train, val, numeric, categorical, st)
     ev = eval_sample(train, seed, st["eval_sample_size"])
     Z_ev = pre.transform(ev[numeric + categorical])
     print(f"2) preprocessor fitted on {Z_tr.shape[0]:,} train rows; hierarchy fitted on the "
@@ -81,6 +83,7 @@ def main() -> None:
     print(f"   fitted in {fit_seconds:.2f}s")
 
     nc = extender(Z_ev, lab_ev)
+    stab = stability(NAME, {}, Z_ev, model.labels_, seed)
     labels = nc.predict(Z_tr)
     agree = float((labels[train.index.get_indexer(ev.index)] == lab_ev).mean() * 100)
     print(f"   nearest-centre extension reproduces {agree:.1f}% of the sample's own labels")
@@ -102,7 +105,7 @@ def main() -> None:
     print(f"5) score on the shared evaluation sample ({len(ev):,} train rows)")
     row = {"algorithm": NAME, "config": "baseline", "params": describe(NAME),
            **score_eval(Z_ev, lab_ev), "extension_agreement_pct": agree,
-           "fit_seconds": fit_seconds}
+           "stability_ari": stab, "fit_seconds": fit_seconds, **space_record(pre, st)}
     pd.DataFrame([row]).round(4).to_csv(OUT_DIR / "agglomerative_baseline_eval.csv",
                                         index=False)
     print("   " + ", ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"

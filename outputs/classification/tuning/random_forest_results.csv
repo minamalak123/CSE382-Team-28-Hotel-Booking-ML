@@ -1,0 +1,2 @@
+model,config,feature_set,cv_accuracy_mean,cv_accuracy_sd,cv_precision_mean,cv_precision_sd,cv_recall_mean,cv_recall_sd,cv_f1_mean,cv_f1_sd,cv_roc_auc_mean,cv_roc_auc_sd,cv_pr_auc_mean,cv_pr_auc_sd,val_accuracy,val_precision,val_recall,val_f1,val_roc_auc,val_pr_auc,fit_seconds
+random_forest,tuned,default,0.8466,0.0049,0.8322,0.0082,0.7927,0.0079,0.8119,0.0059,0.9285,0.0032,0.9163,0.0034,0.8518,0.837,0.8012,0.8188,0.9354,0.9232,33.4136

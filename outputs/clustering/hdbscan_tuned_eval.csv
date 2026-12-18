@@ -1,0 +1,2 @@
+algorithm,config,params,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,stability_ari,fit_seconds,space_dims,onehot_weight,onehot_drop_first,onehot_min_frequency,pca_var
+hdbscan,tuned,"cluster_selection_method=eom, min_cluster_size=2000, min_samples=8",0.299,0.2594,1.323,1053.6196,5.2,19.2,8,13.26,0.9464,11.28,15,2.1747,False,0.01,

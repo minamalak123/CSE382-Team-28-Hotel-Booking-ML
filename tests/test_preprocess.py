@@ -48,9 +48,9 @@ def fake_bookings(n: int = 1000, seed: int = 0) -> pd.DataFrame:
         "ADR": rng.uniform(40, 250, n).round(2),
         "TotalOfSpecialRequests": rng.integers(0, 3, n),
     })
-    df.loc[:9, "Children"] = np.nan          # missing numeric values
-    df.loc[10:59, "Agent"] = None            # missing categorical values (direct bookings)
-    df.loc[60:61, "Country"] = "MDV"         # rare: 2 of 1000 rows = 0.2% < 0.5%
+    df.loc[:9, "Children"] = np.nan          
+    df.loc[10:59, "Agent"] = None            
+    df.loc[60:61, "Country"] = "MDV"        
     return add_engineered_features(df)
 
 
@@ -78,14 +78,18 @@ def test_column_counts(task, train_val):
     names = prep.get_feature_names_out()
     fl = get_feature_lists(task)
     assert prep.transform(X_tr).shape[1] == len(names)
-    assert sum(n.startswith("num__") for n in names) == len(fl["numeric"])  # 1 col each
-    assert sum(n.startswith("cat__") for n in names) >= len(fl["categorical"])
+    if task == "clustering":
+        assert sum(n.startswith("num__") for n in names) == len(fl["numeric"])
+        assert sum(n.startswith("cat__") for n in names) >= len(fl["categorical"])
+    else:
+        assert sum(n.startswith("num__") for n in names) == len(fl["numeric"])
+        assert sum(n.startswith("cat__") for n in names) >= len(fl["categorical"])
 
 
 def test_unseen_category_does_not_crash(train_val):
     train, val = train_val
     val = val.copy()
-    val["Country"] = "XYZ"                    # never seen in train
+    val["Country"] = "XYZ"                   
     prep = build_preprocessor("classification").fit(select_features(train, "classification")[0])
     Z = prep.transform(select_features(val, "classification")[0])
     assert Z.shape[0] == len(val) and not np.isnan(Z).any()
@@ -95,8 +99,8 @@ def test_rare_category_is_pooled(train_val):
     train, _ = train_val
     prep = build_preprocessor("regression").fit(select_features(train, "regression")[0])
     names = list(prep.get_feature_names_out())
-    assert "cat__Country_MDV" not in names                 # no own column for 0.2%
-    assert "cat__Country_infrequent_sklearn" in names       # pooled instead
+    assert "cat__Country_MDV" not in names                 
+    assert "cat__Country_infrequent_sklearn" in names      
 
 
 def test_fit_on_train_only(train_val):
@@ -144,7 +148,7 @@ def real_train_val():
 
 @pytest.mark.parametrize("task,low,high",
                          [("regression", 95, 120), ("classification", 95, 120),
-                          ("clustering", 18, 25)])
+                          ("clustering", 12, 20)])
 def test_real_data_shapes(task, low, high, real_train_val):
     """The exact column count depends on which categories pass the 0.5% rare
     threshold in train (e.g. one agent can drop to 'infrequent' when the split

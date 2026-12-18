@@ -36,13 +36,18 @@ def make_reduced_pipeline(task: str, model, kind: str, seed: int,
 
 def explained_variance_table(task: str, X_train: pd.DataFrame, seed: int,
                              strict: bool = False) -> pd.DataFrame:
-    Z = build_preprocessor(task, strict).fit_transform(X_train)
+    prep = build_preprocessor(task, strict).fit(X_train)
+    if "pca" in getattr(prep, "named_steps", {}):
+        raise ValueError(
+            f"the {task} preprocessor already contains a PCA step, so this table would "
+            "measure PCA on top of PCA. Build it with pca_var=None (for clustering, set "
+            "clustering.pca_var: null in config.yaml).")
+    Z = prep.transform(X_train)
     pca = PCA(svd_solver="full", random_state=seed).fit(Z)
     cum = np.cumsum(pca.explained_variance_ratio_)
     return pd.DataFrame({"component": np.arange(1, len(cum) + 1),
                          "explained_variance_ratio": pca.explained_variance_ratio_,
                          "cumulative": cum})
-
 
 def components_for(table: pd.DataFrame, share: float) -> int:
     return int(np.searchsorted(table["cumulative"].to_numpy(), share) + 1)

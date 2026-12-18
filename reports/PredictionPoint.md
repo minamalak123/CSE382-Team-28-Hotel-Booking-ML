@@ -52,7 +52,9 @@ A column may be used as a feature only if its value is final at that moment. Any
 |---|---|---|
 | Regression (ADR) | `ArrivalDateYear` (price trend: 85.7 → 103.2 → 117.9), `TotalOfSpecialRequests`*, `Country`* | 17 num + 10 cat |
 | Classification (IsCanceled) | `ADR`, `TotalOfSpecialRequests`*, `Country`* | 17 num + 10 cat |
-| Clustering | Own compact set: `LeadTime`, `TotalNights`, `TotalGuests`, `ADR`, `IsRepeatedGuest`, `PreviousBookingsNotCanceled`, `TotalOfSpecialRequests`* + `MarketSegment`, `CustomerType`, `DepositType` | 7 num + 3 cat |
+| Clustering | Own compact set: `LeadTime`, `TotalNights`, `TotalGuests`, `ADR`, `TotalOfSpecialRequests`* + `MarketSegment`, `CustomerType`, `IsReturning` (= `IsRepeatedGuest` or `PreviousBookingsNotCanceled` > 0, a 0/1 flag kept in the categorical block) | 5 num + 3 cat |
+
+`DepositType` is deliberately left out of clustering: its `Non Refund` level cancels 99.8% of the time, so a cluster built on it would effectively be a cancellation group, the kind of answer-dependent grouping the specification warns about. It is shown only in the cluster profiles. Full reasoning and experiments: `reports/Clustering.md`.
 
 \* Uncertain tier, removed with `get_feature_lists(task, strict=True)`.
 

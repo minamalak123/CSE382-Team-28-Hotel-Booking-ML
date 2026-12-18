@@ -7,8 +7,10 @@ import pandas as pd
 from sklearn.pipeline import Pipeline
 
 from src.clustering.algorithms import BASELINE, describe, make_model
+from src.clustering.tune import stability
 from src.clustering.common import (ART_DIR, OUT_DIR, eval_sample, fit_preprocessor,
-                                   load_cluster_data, plot_pca, profile, score_eval, settings)
+                                   load_cluster_data, plot_pca, profile, score_eval, settings,
+                                   space_record)
 
 NAME = "gmm"
 
@@ -46,7 +48,7 @@ def main() -> None:
     st = settings(cfg)
     seed = st["seed"]
 
-    pre, Z_tr, Z_va = fit_preprocessor(train, val, numeric, categorical)
+    pre, Z_tr, Z_va = fit_preprocessor(train, val, numeric, categorical, st)
     print(f"2) {Z_tr.shape[0]:,} train rows x {Z_tr.shape[1]} dimensions")
 
     print(f"3) fit baseline GMM ({describe(NAME)})")
@@ -54,6 +56,7 @@ def main() -> None:
     model = make_model(NAME, seed).fit(Z_tr)
     fit_seconds = time.time() - t0
     labels = model.predict(Z_tr)
+    stab = stability(NAME, {"n_init": 1}, Z_tr, labels, seed)
     extras = gmm_extras(model, Z_tr)
     if not extras["converged"]:
         print("   WARNING: EM did not converge; treat this baseline with care")
@@ -77,7 +80,7 @@ def main() -> None:
     row = {"algorithm": NAME, "config": "baseline", "params": describe(NAME),
            **score_eval(Z_ev, model.predict(Z_ev)),
            "bic_train": extras["bic"], "mean_max_proba_train": extras["mean_max_proba"],
-           "fit_seconds": fit_seconds}
+           "stability_ari": stab, "fit_seconds": fit_seconds, **space_record(pre, st)}
     pd.DataFrame([row]).round(4).to_csv(OUT_DIR / "gmm_baseline_eval.csv", index=False)
     print("   " + ", ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"
                             for k, v in row.items() if k not in ("algorithm", "config", "params")))

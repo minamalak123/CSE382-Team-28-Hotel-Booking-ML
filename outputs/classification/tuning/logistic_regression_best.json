@@ -1,0 +1,27 @@
+{
+  "model": "logistic_regression",
+  "best_params": {
+    "model__C": 0.01,
+    "model__class_weight": "balanced"
+  },
+  "best_cv_f1": 0.7711774076767817,
+  "search_space": {
+    "model__C": [
+      0.001,
+      0.01,
+      0.1,
+      1.0,
+      10.0,
+      100.0
+    ],
+    "model__class_weight": [
+      null,
+      "balanced"
+    ]
+  },
+  "search_type": "grid",
+  "n_iter": 12,
+  "scoring": "f1",
+  "cv_folds": 5,
+  "search_seconds": 12.51
+}

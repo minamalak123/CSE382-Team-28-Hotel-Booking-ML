@@ -1,0 +1,2 @@
+model,config,feature_set,cv_accuracy_mean,cv_accuracy_sd,cv_precision_mean,cv_precision_sd,cv_recall_mean,cv_recall_sd,cv_f1_mean,cv_f1_sd,cv_roc_auc_mean,cv_roc_auc_sd,cv_pr_auc_mean,cv_pr_auc_sd,val_accuracy,val_precision,val_recall,val_f1,val_roc_auc,val_pr_auc,fit_seconds
+logistic_regression,baseline,default,0.81,0.0051,0.8256,0.01,0.6915,0.0141,0.7525,0.008,0.8893,0.0062,0.8732,0.0062,0.8021,0.8159,0.6799,0.7417,0.8842,0.8659,0.728
