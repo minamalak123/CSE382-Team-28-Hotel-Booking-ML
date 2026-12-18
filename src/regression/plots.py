@@ -40,7 +40,7 @@ def label_bars(ax, xs, heights, tops=None, fmt="{:.2f}"):
         ax.text(x, top, " " + fmt.format(h), ha="center", va="bottom", fontsize=8, color=TEXT)
 
 
-def finish(fig, ax, path, ncol=4, selected=None):
+def finish(fig, ax, path, ncol=4, legend_y=-0.14):
     """Shared styling (light grid, no top/right frame, legend below) and save."""
     ax.yaxis.grid(True, color=GRID, lw=0.8, zorder=0)
     ax.spines[["top", "right"]].set_visible(False)
@@ -48,7 +48,7 @@ def finish(fig, ax, path, ncol=4, selected=None):
         if "(selected)" in t.get_text():
             t.set_fontweight("bold")
     if ax.get_legend_handles_labels()[0]:
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=ncol,
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, legend_y), ncol=ncol,
                   frameon=False, fontsize=8)
     fig.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -91,14 +91,14 @@ def plot_overfitting(comp, selected, path):
         ax.bar(pos, part[col], w, color=color, label=name, **BAR)
         label_bars(ax, pos, part[col])
     for xi, gap in zip(x, part["r2_gap_percentage_points"]):
-        ax.text(xi, -0.11, f"R² gap {gap:.1f} pts", transform=ax.get_xaxis_transform(),
+        ax.text(xi, -0.15, f"R² gap {gap:.1f} pts", transform=ax.get_xaxis_transform(),
                 ha="center", va="top", fontsize=7.5, color=TEXT_2)
     ax.set(ylabel="RMSE of ADR (lower is better)",
            title="Overfitting check on tuned models: train vs cross-validation RMSE")
     ax.set_xticks(x, [tick(m, selected) for m in MODELS])
     ax.tick_params(axis="x", pad=2)
     fig.subplots_adjust(bottom=0.25)
-    return finish(fig, ax, path, ncol=2)
+    return finish(fig, ax, path, ncol=2, legend_y=-0.21)
 
 
 def plot_year_ablation(paired, path):
