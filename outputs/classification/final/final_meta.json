@@ -77,9 +77,9 @@
   ],
   "versions": {
     "python": "3.14.3",
-    "scikit-learn": "1.9.1",
+    "scikit-learn": "1.8.0",
     "xgboost": "3.4.1",
-    "pandas": "3.1.0"
+    "pandas": "3.0.2"
   },
-  "created_at": "2026-12-18T17:14:56"
+  "created_at": "2026-12-18T20:26:02"
 }

@@ -1,2 +1,2 @@
 algorithm,config,params,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,stability_ari,fit_seconds,space_dims,onehot_weight,onehot_drop_first,onehot_min_frequency,pca_var,bic_train,mean_max_proba_train
-gmm,tuned,"covariance_type=tied, init_params=kmeans, n_components=8, n_init=10",0.3166,0.3166,1.4202,800.8146,2.94,47.14,8,0.0,0.718,16.9953,15,2.1747,False,0.01,,-2053177.6153,1.0
+gmm,tuned,"covariance_type=tied, init_params=kmeans, n_components=8, n_init=10",0.3166,0.3166,1.4202,800.8146,2.94,47.14,8,0.0,0.718,4.4912,15,2.1747,False,0.01,,-2053177.6144,1.0

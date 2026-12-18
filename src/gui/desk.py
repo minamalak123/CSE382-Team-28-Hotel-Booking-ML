@@ -56,13 +56,19 @@ def suggestion(p: float) -> tuple[str, str]:
     return "accept", f"Only {p:.0%} risk and a fair rate. Just accept it."
 
 
-def model_feet() -> dict:
-    """One line per staff card: which saved model answered, and its scores."""
+PRICE_SELECTION = {"main": "regression/selection_frozen.json",
+                   "gap_limited": "regression/selection_gap_frozen.json"}
+
+
+def model_feet(price_model: str = "main") -> dict:
+    """One line per staff card: which saved model answered, and its scores.
+    price_model picks whose name and scores the Rate clerk footer shows (default: the main choice)."""
     feet = {}
-    sel = data.jsn("regression/selection_frozen.json")
-    t = reg.selected_test_scores()
+    sel = data.jsn(PRICE_SELECTION[price_model])
+    t = reg.selected_test_scores(price_model)
     if sel:
-        feet["reg"] = (f"{data.nice(sel['selected_model'])}, tuned<br>CV RMSE {sel['cv_RMSE_mean']:.1f}"
+        tag = ", gap-limited" if price_model == "gap_limited" else ""
+        feet["reg"] = (f"{data.nice(sel['selected_model'])}, tuned{tag}<br>CV RMSE {sel['cv_RMSE_mean']:.1f}"
                        + (f" · test R² {t['test_R2']:.2f}" if t else f" · R² {sel['cv_R2_mean']:.2f}"))
     meta = data.jsn("classification/final_meta.json", root=data.ART)
     if meta:
@@ -79,18 +85,27 @@ def model_feet() -> dict:
     return feet
 
 
-def staff_cards(res: dict, stacked: bool = False) -> None:
+def staff_cards(res: dict, stacked: bool = False, price_model: str = "main") -> None:
     """The three white cards of the mockup, filled with the real predictions.
-    stacked=True puts them under each other (for a narrow column)."""
-    feet = model_feet()
+    stacked=True puts them under each other (for a narrow column).
+    price_model="gap_limited" makes the gap-limited price the big number on the Rate clerk card
+    (the main price becomes the small line). Display only: the other cards are not affected.
+    The default "main" keeps the original card."""
+    if price_model == "gap_limited" and "adr_gap" not in res:
+        price_model = "main"                      # gap-limited model not built: fall back
+    feet = model_feet(price_model)
     cols = [st.container() for _ in range(3)] if stacked else st.columns(3)
     with cols[0]:
         if "adr" in res:
+            if price_model == "gap_limited":
+                big, small = res["adr_gap"]["adr"], f'best-accuracy model: <b>€{res["adr"]["adr"]:.0f}</b>'
+            else:
+                big = res["adr"]["adr"]
+                small = f'gap-limited model: <b>€{res["adr_gap"]["adr"]:.0f}</b>' if "adr_gap" in res else ""
             st.markdown(
                 f'<div class="staff"><p class="label">Rate clerk</p><p class="kind">regression · ADR</p>'
-                f'<div class="big">€{res["adr"]["adr"]:.0f}</div><p class="small">per night</p>'
-                + (f'<p class="small">gap-limited model: <b>€{res["adr_gap"]["adr"]:.0f}</b></p>'
-                   if "adr_gap" in res else "")
+                f'<div class="big">€{big:.0f}</div><p class="small">per night</p>'
+                + (f'<p class="small">{small}</p>' if small else "")
                 + f'<div class="foot">{feet.get("reg", "")}</div></div>', unsafe_allow_html=True)
     with cols[1]:
         if "cancel" in res:

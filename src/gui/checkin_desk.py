@@ -10,8 +10,10 @@ from src.classification.predict import load_deployed
 from src.data.eda import MONTH_ORDER
 from src.gui.desk import run_models, staff_cards, suggestion
 from src.gui.style import floor_header, note
+from src.inference import regression as reg
 from src.inference.booking import EXAMPLES
 
+PRICE_MODELS = {"Best accuracy": "main", "Less overfitting": "gap_limited"}
 ART_CLF = "artifacts/classification"
 NUM_FIELDS = ("ArrivalDateYear", "ArrivalDateDayOfMonth", "LeadTime", "StaysInWeekendNights",
               "StaysInWeekNights", "Adults", "Children", "Babies", "PreviousCancellations",
@@ -130,12 +132,25 @@ def render() -> None:
                 st.error(str(e))
 
     with right:
+        # Outside the form: switching only redraws the Rate clerk card from the stored result.
+        choice = st.segmented_control(
+            "Price model", list(PRICE_MODELS), default="Best accuracy", key="price_model",
+            help="Best accuracy: tuned XGBoost with the lowest CV RMSE (the official choice). "
+                 "Less overfitting: lowest CV RMSE among settings whose train-CV R² gap is at most 5 points."
+        ) or "Best accuracy"
+        price_model = PRICE_MODELS[choice]
+        if price_model == "gap_limited" and "gap_limited" not in reg.available():
+            st.warning("The less-overfitting model is not built, so the best-accuracy price is shown. "
+                       "Build it with:  \n`python -m src.inference.regression --build --gap-limited`")
+            price_model = "main"
         res = st.session_state.get("desk_result")
         if not res:
             note("Fill in the booking and press <b>Check in</b>. The three cards come from the saved "
                  "pipelines in <code>artifacts/</code>; nothing is retrained here.")
             return
-        staff_cards(res, stacked=True)
+        staff_cards(res, stacked=True, price_model=price_model)
+        st.caption("The price model only changes the Rate clerk card. \"Use predicted rate\" always sends the "
+                   "Best accuracy price to the risk and segment models.")
         st.caption(f"Rate given to the risk and segment models: €{res['rate_used']:.2f}. "
                    "*A segment's past cancel rate only describes the group: clustering never sees IsCanceled.")
         if "cancel" in res:
