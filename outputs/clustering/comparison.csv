@@ -1,11 +1,11 @@
 algorithm,config,params,n_clusters,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,noise_pct,smallest_cluster_pct,largest_cluster_pct,stability_ari,fit_seconds,space_dims,onehot_weight,onehot_drop_first,ranked_on
-kmeans,baseline,"n_clusters=5, n_init=10, init=k-means++",5,0.2327,0.2327,1.5655,965.5426,0.0,9.2,39.58,0.9953,1.0169,17,2.1289,False,silhouette
-kmeans,tuned,"init=k-means++, n_clusters=11, n_init=10",11,0.268,0.268,1.3318,823.1816,0.0,4.38,16.64,0.9642,2.6731,17,2.1289,False,silhouette
-gmm,baseline,"covariance_type=full, n_components=5",5,0.2535,0.2535,1.6631,855.8804,0.0,4.12,46.72,0.7285,1.9082,17,2.1289,False,silhouette
-gmm,tuned,"covariance_type=diag, init_params=kmeans, n_components=10, n_init=10",10,0.2808,0.2808,1.5779,739.3802,0.0,2.0,27.18,0.9815,12.1391,17,2.1289,False,silhouette
-agglomerative,baseline,"linkage=ward, n_clusters=5",5,0.2521,0.2521,1.7166,881.993,0.0,8.82,49.12,0.8121,1.7211,17,2.1289,False,silhouette
-agglomerative,tuned,"linkage=ward, n_clusters=4",4,0.2764,0.2764,1.8671,960.9116,0.0,13.1,49.12,0.7337,1.7623,17,2.1289,False,silhouette
-dbscan,baseline,"eps=1.21, min_samples=34",45,0.2801,0.2634,1.212,351.0152,5.96,0.06,19.14,0.9929,14.1803,17,2.1289,False,silhouette x coverage
-dbscan,tuned,"eps=2.25, min_samples=272",12,0.3227,0.3119,1.1025,606.4748,3.36,0.92,44.7,0.9996,85.3261,17,2.1289,False,silhouette x coverage
-hdbscan,baseline,"min_cluster_size=1000, min_samples=34",21,0.233,0.2029,1.6183,623.405,12.92,1.96,8.28,0.6013,64.4417,17,2.1289,False,silhouette x coverage
-hdbscan,tuned,"cluster_selection_method=eom, min_cluster_size=2000, min_samples=34",8,0.2896,0.2495,1.354,1000.1678,13.86,5.06,19.12,0.9319,60.176,17,2.1289,False,silhouette x coverage
+kmeans,baseline,"n_clusters=5, n_init=10, init=k-means++",5,0.2389,0.2389,1.5338,1020.1547,0.0,9.22,39.46,0.9368,0.1882,15,2.1747,False,silhouette
+kmeans,tuned,"init=k-means++, n_clusters=10, n_init=10",10,0.2745,0.2745,1.3294,899.4341,0.0,4.36,18.26,0.9632,0.2774,15,2.1747,False,silhouette
+gmm,baseline,"covariance_type=full, n_components=5",5,0.2582,0.2582,1.5429,896.8305,0.0,3.22,46.96,0.7031,0.4058,15,2.1747,False,silhouette
+gmm,tuned,"covariance_type=tied, init_params=kmeans, n_components=8, n_init=10",8,0.3166,0.3166,1.4202,800.8146,0.0,2.94,47.14,0.718,4.6087,15,2.1747,False,silhouette
+agglomerative,baseline,"linkage=ward, n_clusters=5",5,0.257,0.257,1.501,934.6119,0.0,9.2,45.04,0.907,0.3347,15,2.1747,False,silhouette
+agglomerative,tuned,"linkage=ward, n_clusters=5",5,0.257,0.257,1.501,934.6119,0.0,9.2,45.04,0.907,0.3165,15,2.1747,False,silhouette
+dbscan,baseline,"eps=0.99, min_samples=30",71,0.2712,0.254,1.0401,343.4202,6.34,0.04,16.22,0.9837,5.4635,15,2.1747,False,silhouette x coverage
+dbscan,tuned,"eps=2.25, min_samples=272",11,0.331,0.3238,1.1023,688.1934,2.18,0.92,44.94,0.9997,20.7596,15,2.1747,False,silhouette x coverage
+hdbscan,baseline,"min_cluster_size=1000, min_samples=30",21,0.2395,0.2116,1.6121,662.2138,11.64,1.96,8.42,0.6264,11.1871,15,2.1747,False,silhouette x coverage
+hdbscan,tuned,"cluster_selection_method=eom, min_cluster_size=2000, min_samples=8",8,0.299,0.2594,1.323,1053.6196,13.26,5.2,19.2,0.9464,11.28,15,2.1747,False,silhouette x coverage

@@ -1,2 +1,2 @@
 algorithm,config,params,silhouette,silhouette_x_coverage,davies_bouldin,calinski_harabasz,smallest_cluster_pct,largest_cluster_pct,n_clusters,noise_pct,extension_agreement_pct,stability_ari,fit_seconds,space_dims,onehot_weight,onehot_drop_first,onehot_min_frequency,pca_var
-agglomerative,baseline,"linkage=ward, n_clusters=5",0.2521,0.2521,1.7166,881.993,8.82,49.12,5,0.0,97.22,0.8121,1.7211,17,2.1289,False,0.01,
+agglomerative,baseline,"linkage=ward, n_clusters=5",0.257,0.257,1.501,934.6119,9.2,45.04,5,0.0,96.88,0.907,0.3347,15,2.1747,False,0.01,
