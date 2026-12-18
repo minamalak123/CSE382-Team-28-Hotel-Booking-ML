@@ -1,7 +1,7 @@
 """
 Tests for src/classification/ablations.py on fake data (no real data needed).
 
-Complexity: KNN on ~400 fake rows, 3 feature sets x 5 folds; runs in a few seconds.
+Complexity: KNN on ~400 fake rows, 4 feature sets x 5 folds; runs in a few seconds.
 """
 import json
 
@@ -41,6 +41,13 @@ def test_strict_removes_the_two_uncertain_columns():
     assert set(default) - set(strict) == {"Country", "TotalOfSpecialRequests"}
 
 
+def test_strict_no_deposit_removes_all_three_columns():
+    default = ablations.raw_columns(ablations.build_variant("knn", "default", 42, KNN_BEST))
+    both = ablations.raw_columns(ablations.build_variant("knn", "strict_no_deposit", 42, KNN_BEST))
+    assert set(default) - set(both) == {"Country", "TotalOfSpecialRequests", "DepositType"}
+    assert len(both) == 24
+
+
 def test_best_params_are_applied():
     pipe = ablations.build_variant("knn", "strict", 42, KNN_BEST)
     assert pipe.get_params()["model__n_neighbors"] == 7
@@ -71,8 +78,8 @@ def test_missing_best_json_fails(tmp_path):
 
 def test_run_end_to_end_on_fake_data(train, results_dir):
     table = ablations.run(["knn"], CFG, train, results_dir)
-    assert list(table["feature_set"]) == ["default", "strict", "no_deposit"]
-    assert list(table["n_raw_features"]) == [27, 25, 26]
+    assert list(table["feature_set"]) == ["default", "strict", "no_deposit", "strict_no_deposit"]
+    assert list(table["n_raw_features"]) == [27, 25, 26, 24]
     assert table.loc[0, "cv_f1_delta_mean"] == 0.0
     assert (results_dir / "ablations" / "ablation_results.csv").exists()
     assert (results_dir / "ablations" / "ablation_f1_delta.png").stat().st_size > 0
