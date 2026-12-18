@@ -2,11 +2,12 @@
 ablations.py - How much do the questionable columns matter for the tuned models?
 
 For every tuned model (best_params from outputs/classification/tuning/<NAME>_best.json),
-three feature sets are scored with the same 5 grouped CV folds on TRAIN:
-  default     all 27 classification columns (as tuned)
-  strict      build(seed, strict=True): drops the "uncertain" Country and TotalOfSpecialRequests
-  no_deposit  default pipeline with DepositType removed from its column list (via set_params,
-              so no shared Milestone 1 file is edited)
+four feature sets are scored with the same 5 grouped CV folds on TRAIN:
+  default            all 27 classification columns (as tuned)
+  strict             build(seed, strict=True): drops the "uncertain" Country and TotalOfSpecialRequests
+  no_deposit         default pipeline with DepositType removed from its column list (via set_params,
+                     so no shared Milestone 1 file is edited)
+  strict_no_deposit  strict pipeline with DepositType also removed (drops all three questionable columns)
 Validation and test are never used. Because all feature sets share the folds, the drop is
 also reported per fold (paired): delta = F1(feature set) - F1(default), mean ± SD over 5 folds.
 
@@ -16,7 +17,7 @@ Run from the project root:
   python -m src.classification.ablations                    (all registered models)
   python -m src.classification.ablations --model knn
 
-Complexity: 3 feature sets x 5 folds = 15 fits per model, each costing one training fit of that
+Complexity: 4 feature sets x 5 folds = 20 fits per model, each costing one training fit of that
 model on ~38k rows (for the tuned Random Forest, about T · m · n log n). Space: one fitted model
 per parallel fold.
 """
@@ -41,9 +42,9 @@ from src.data.split import cv_folds
 from src.features.feature_lists import select_features
 
 RESULTS_DIR = Path("outputs/classification")
-FEATURE_SETS = ("default", "strict", "no_deposit")
+FEATURE_SETS = ("default", "strict", "no_deposit", "strict_no_deposit")
 DROPPED_COLUMN = "DepositType"
-COLORS = {"strict": "#f47230", "no_deposit": "#00b894"}
+COLORS = {"strict": "#f47230", "no_deposit": "#00b894", "strict_no_deposit": "#6c5ce7"}
 TEXT, TEXT_2, GRID = "#191919", "#666666", "#e5e5e5"
 
 
@@ -78,6 +79,8 @@ def build_variant(name: str, feature_set: str, seed: int, best_params: dict) -> 
         return module.build(seed, strict=True).set_params(**best_params)
     if feature_set == "no_deposit":
         return without_column(module.build(seed).set_params(**best_params), DROPPED_COLUMN)
+    if feature_set == "strict_no_deposit":
+        return without_column(module.build(seed, strict=True).set_params(**best_params), DROPPED_COLUMN)
     raise ValueError(f"Unknown feature set '{feature_set}', expected one of {FEATURE_SETS}")
 
 
@@ -112,21 +115,26 @@ def plot_deltas(table: pd.DataFrame, path: Path) -> Path:
     """Bars: change in CV F1 vs the default feature set, per model (error bars = paired SD)."""
     part = table[table["feature_set"] != "default"]
     models = list(dict.fromkeys(part["model"]))
+    variants = ("strict", "no_deposit", "strict_no_deposit")
+    labels = {
+        "strict": "strict (no Country, TotalOfSpecialRequests)",
+        "no_deposit": "no_deposit (no DepositType)",
+        "strict_no_deposit": "strict + no_deposit (all 3 dropped)",
+    }
     x = np.arange(len(models))
-    width = 0.36
-    fig, ax = plt.subplots(figsize=(7.5, 4.2))
-    for i, fs in enumerate(("strict", "no_deposit")):
+    width = 0.26
+    fig, ax = plt.subplots(figsize=(9.0, 4.4))
+    for i, fs in enumerate(variants):
         rows = part[part["feature_set"] == fs].set_index("model").reindex(models)
-        pos = x + (i - 0.5) * (width + 0.02)
+        pos = x + (i - (len(variants) - 1) / 2) * (width + 0.02)
         ax.bar(pos, rows["cv_f1_delta_mean"], width, yerr=rows["cv_f1_delta_sd"],
-               color=COLORS[fs], edgecolor="white", linewidth=2, zorder=2,
+               color=COLORS[fs], edgecolor="white", linewidth=1.5, zorder=2,
                error_kw={"ecolor": TEXT_2, "capsize": 3, "elinewidth": 1},
-               label={"strict": "strict (no Country, no TotalOfSpecialRequests)",
-                      "no_deposit": "without DepositType"}[fs])
+               label=labels[fs])
         for px, d, sd in zip(pos, rows["cv_f1_delta_mean"], rows["cv_f1_delta_sd"]):
             edge = d - sd if d < 0 else d + sd
             ax.text(px, edge + (-0.002 if d < 0 else 0.002), f"{d:+.3f}", ha="center",
-                    va="top" if d < 0 else "bottom", fontsize=8, color=TEXT)
+                    va="top" if d < 0 else "bottom", fontsize=7.5, color=TEXT)
     ax.axhline(0, color=TEXT, lw=0.8, zorder=3)
     low = min(0.0, float((part["cv_f1_delta_mean"] - part["cv_f1_delta_sd"]).min()))
     ax.set_ylim(low * 1.25 - 0.005, 0.01)
@@ -135,7 +143,7 @@ def plot_deltas(table: pd.DataFrame, path: Path) -> Path:
     ax.set_xticks(x, [m.replace("_", " ") for m in models])
     ax.yaxis.grid(True, color=GRID, lw=0.8, zorder=0)
     ax.spines[["top", "right"]].set_visible(False)
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=2, frameon=False, fontsize=8)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=3, frameon=False, fontsize=8)
     fig.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150)
