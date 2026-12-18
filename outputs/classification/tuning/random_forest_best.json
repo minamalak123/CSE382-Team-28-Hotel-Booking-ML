@@ -1,0 +1,49 @@
+{
+  "model": "random_forest",
+  "best_params": {
+    "model__n_estimators": 500,
+    "model__min_samples_split": 5,
+    "model__min_samples_leaf": 2,
+    "model__max_features": 0.3,
+    "model__max_depth": 30,
+    "model__class_weight": "balanced"
+  },
+  "best_cv_f1": 0.8119316817404882,
+  "search_space": {
+    "model__n_estimators": [
+      200,
+      300,
+      500
+    ],
+    "model__max_depth": [
+      null,
+      10,
+      20,
+      30
+    ],
+    "model__min_samples_split": [
+      2,
+      5,
+      10
+    ],
+    "model__min_samples_leaf": [
+      1,
+      2,
+      4
+    ],
+    "model__max_features": [
+      "sqrt",
+      "log2",
+      0.3
+    ],
+    "model__class_weight": [
+      null,
+      "balanced"
+    ]
+  },
+  "search_type": "random",
+  "n_iter": 25,
+  "scoring": "f1",
+  "cv_folds": 5,
+  "search_seconds": 224.0
+}

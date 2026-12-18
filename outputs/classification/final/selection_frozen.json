@@ -1,0 +1,55 @@
+{
+  "model": "random_forest",
+  "config": "tuned",
+  "best_params": {
+    "model__n_estimators": 500,
+    "model__min_samples_split": 5,
+    "model__min_samples_leaf": 2,
+    "model__max_features": 0.3,
+    "model__max_depth": 30,
+    "model__class_weight": "balanced"
+  },
+  "cv_f1_mean": 0.8119,
+  "val_f1": 0.8188,
+  "threshold": 0.5,
+  "threshold_source": "default 0.5",
+  "cv_f1_sd": 0.0059,
+  "rule": "Highest val F1 among tuned models; ties broken by higher cv_f1_mean, then lower fit_seconds. Decided from train-CV and val only, before any test-set evaluation.",
+  "candidates": [
+    {
+      "model": "random_forest",
+      "val_f1": 0.8188,
+      "cv_f1_mean": 0.8119,
+      "cv_f1_sd": 0.0059,
+      "fit_seconds": 33.4136
+    },
+    {
+      "model": "decision_tree",
+      "val_f1": 0.7842,
+      "cv_f1_mean": 0.7911,
+      "cv_f1_sd": 0.0061,
+      "fit_seconds": 0.5594
+    },
+    {
+      "model": "knn",
+      "val_f1": 0.7567,
+      "cv_f1_mean": 0.7444,
+      "cv_f1_sd": 0.0164,
+      "fit_seconds": 0.324
+    },
+    {
+      "model": "logistic_regression",
+      "val_f1": 0.755,
+      "cv_f1_mean": 0.7712,
+      "cv_f1_sd": 0.0135,
+      "fit_seconds": 0.4891
+    }
+  ],
+  "frozen_at": "2026-12-15T18:46:02",
+  "models_compared": [
+    "logistic_regression",
+    "decision_tree",
+    "random_forest",
+    "knn"
+  ]
+}

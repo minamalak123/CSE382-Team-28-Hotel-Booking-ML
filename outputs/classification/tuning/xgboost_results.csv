@@ -1,0 +1,2 @@
+model,config,feature_set,cv_accuracy_mean,cv_accuracy_sd,cv_precision_mean,cv_precision_sd,cv_recall_mean,cv_recall_sd,cv_f1_mean,cv_f1_sd,cv_roc_auc_mean,cv_roc_auc_sd,cv_pr_auc_mean,cv_pr_auc_sd,val_accuracy,val_precision,val_recall,val_f1,val_roc_auc,val_pr_auc,fit_seconds
+xgboost,tuned,default,0.8454,0.0054,0.8216,0.0095,0.8048,0.0151,0.813,0.0074,0.9275,0.0026,0.9162,0.0023,0.8528,0.8301,0.8144,0.8222,0.934,0.9208,3.642
