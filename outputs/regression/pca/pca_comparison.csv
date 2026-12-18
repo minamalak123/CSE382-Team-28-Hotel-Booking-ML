@@ -1,7 +1,0 @@
-model,features,fit_seconds,n_model_inputs,train_MAE,train_RMSE,train_R2,val_MAE,val_RMSE,val_R2
-linear_regression,none,0.62,106,14.6168,20.6184,0.697,15.0444,21.0564,0.6855
-linear_regression,pca,0.84,38,18.7533,25.9704,0.5193,18.9983,26.2389,0.5116
-ridge_tuned,none,0.46,106,14.6173,20.6224,0.6969,15.0436,21.0595,0.6854
-ridge_tuned,pca,0.84,38,18.7533,25.9704,0.5193,18.9985,26.2391,0.5116
-xgboost_tuned,none,3.27,106,4.0698,6.9864,0.9652,8.8105,14.3516,0.8539
-xgboost_tuned,pca,4.15,38,2.8762,5.0076,0.9821,11.9882,18.4794,0.7578
